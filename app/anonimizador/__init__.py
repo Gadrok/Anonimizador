@@ -1,0 +1,6 @@
+"""Anonimizador de documentos: detección y tachado de datos personales."""
+__version__ = "1.3.3"
+FECHA_VERSION = "noviembre de 2026"
+AUTOR = "Fernando Jesús Hernández Ruiz"
+CARGO = "Técnico de Administración General"
+ORGANISMO = "Ayuntamiento de Benalmádena"
