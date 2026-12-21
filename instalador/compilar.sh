@@ -43,14 +43,14 @@ error() {
     trap - ERR TERM INT
     echo "ERROR (código $codigo) durante: $PASO_ACTUAL"
     restaurar
-    echo "FIN|ERROR|Ha fallado el paso \"$PASO_ACTUAL\". No se ha cambiado nada en tu Mac." >> "$ESTADO"
+    echo "FIN|ERROR|Ha fallado el paso \"$PASO_ACTUAL\". Consulta el registro para comprobar el estado." >> "$ESTADO"
     exit 1
 }
 cancelado() {
     trap - ERR TERM INT
     echo "Instalación cancelada por el usuario durante: $PASO_ACTUAL"
     restaurar
-    echo "FIN|ERROR|Instalación cancelada. No se ha cambiado nada en tu Mac." >> "$ESTADO"
+    echo "FIN|ERROR|Instalación cancelada. Consulta el registro para comprobar el estado." >> "$ESTADO"
     exit 2
 }
 trap error ERR
@@ -155,11 +155,11 @@ fi
 paso 88 "Instalando en Aplicaciones"
 if [ -w /Applications ]; then CARPETA="/Applications"; else CARPETA="$HOME/Applications"; mkdir -p "$CARPETA"; fi
 DESTINO="$CARPETA/Anonimizador.app"
-# cierra la app si está abierta (versión nueva o la 1.2 anterior), sin tocar este instalador
-# (patrones anclados: solo el ejecutable de la app, nunca otro proceso que mencione su ruta)
-pkill -TERM -f '^[^ ]*/Anonimizador\.app/Contents/MacOS/Anonimizador( |$)' >/dev/null 2>&1 || true
-pkill -TERM -f '^[^ ]*/(Python|python3?(\.[0-9]+)?) [^ ]*/Anonimizador\.app/Contents/Resources/app/main\.py' >/dev/null 2>&1 || true
-sleep 1
+# El usuario puede tener una revisión pendiente en la aplicación.
+if pgrep -f '^/.*/Anonimizador\.app/Contents/MacOS/Anonimizador( |$)' >/dev/null; then
+    echo "FIN|ERROR|Cierra Anonimizador y vuelve a instalar." >> "$ESTADO"
+    exit 1
+fi
 NUEVA="$CARPETA/.Anonimizador.app.nueva"
 rm -rf "$NUEVA"
 ditto "$APP_NUEVA" "$NUEVA"

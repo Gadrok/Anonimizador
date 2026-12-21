@@ -29,12 +29,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: .\instalar.ps1 -SoloCompilar -SinVentana
+      - name: Pruebas forenses en el entorno de compilación
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then py=.venv/Scripts/python.exe; else py=.venv/bin/python; fi
+          "$py" -m unittest discover -s tests -p test_privacidad.py -v
       - name: Comprobar el informe y empaquetar
         shell: bash
         run: |
           cat build/autoprueba.txt
           grep -q 'AUTOPRUEBA SUPERADA' build/autoprueba.txt
           bash empaquetar.sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            unzip -q paquetes/*-macOS.zip -d "$RUNNER_TEMP/extraído"
+            HOME="$RUNNER_TEMP/usuario" bash "$RUNNER_TEMP/extraído/"*/Proyecto/instalador/preparar.sh --solo-ventana
+          fi
           cp build/autoprueba.txt paquetes/autoprueba-${{ matrix.paquete }}.txt
       - uses: actions/upload-artifact@v4
         with:

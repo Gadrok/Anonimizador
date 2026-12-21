@@ -204,6 +204,8 @@ def _vision_interno(imagen: Image.Image) -> List[Linea]:
 
     def por_archivo():
         nonlocal temporal
+        if temporal is not None:
+            return Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(temporal), NSDictionary.dictionary())
         fd, temporal = tempfile.mkstemp(suffix=".png")
         with os.fdopen(fd, "wb") as f:
             f.write(datos)

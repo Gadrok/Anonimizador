@@ -13,7 +13,7 @@ from .nombres import (APELLIDOS, NOMBRES_PILA, PALABRAS_NO_NOMBRE, PARTICULAS,
                       PREFIJOS_NO_PERSONA, TOPONIMOS, normalizar)
 
 # Prioridad al resolver solapamientos (mayor gana).
-_PRIORIDAD = {"personalizado": 9, "banco": 8, "nss": 7, "dni": 7, "email": 7, "telefono": 6,
+_PRIORIDAD = {"personalizado": 10, "nrp": 9, "csv": 9, "banco": 8, "nss": 7, "dni": 7, "email": 7, "telefono": 6,
               "nacimiento": 6, "ip": 5, "matricula": 5, "direccion": 4, "nombre": 3, "fecha": 2}
 
 
@@ -474,8 +474,6 @@ class Detector:
             k = next((i for i, (_, c) in enumerate(sec) if c in ("pila", "apellido")), None)
             if k is None:
                 continue
-            if k and sec[k-1][1] == "cap" and sum(c == "apellido" for _, c in sec[k:]) >= 2:
-                k -= 1
             sub = self._recortar(sec[k:])
             utiles = [c for _, c in sub if c != "part"]
             if len(utiles) < 2:
@@ -486,6 +484,9 @@ class Detector:
             if es_topo(ini, fin):
                 continue
             res.append((ini, fin))
+            # Conservar también el intervalo antiguo para propagar ambos apellidos.
+            if k and sec[k-1][1] == "cap" and utiles.count("apellido") >= 2:
+                res.append((sec[k-1][0].start(), fin))
 
         # 3) Formato listado "APELLIDO APELLIDO, NOMBRE"
         patron = re.compile(
@@ -593,6 +594,19 @@ class Detector:
                         if a < b and texto[a:b].strip():
                             nuevos.append(Hallazgo(a, b, h.categoria, texto[a:b]))
                 hallazgos = nuevos
+        # Las sugerencias sin marcar no deben absorber un DNI u otro dato activo.
+        obligatorios = [h for h in hallazgos if h.categoria != "sensible"]
+        for h in hallazgos:
+            if h.categoria != "sensible":
+                continue
+            tramos = [(h.inicio, h.fin)]
+            for otro in obligatorios:
+                if otro.fin <= h.inicio or otro.inicio >= h.fin:
+                    continue
+                tramos = [(i, f) for a, b in tramos
+                          for i, f in ((a, min(b, otro.inicio)), (max(a, otro.fin), b)) if i < f]
+            obligatorios.extend(Hallazgo(i, f, "sensible", texto[i:f]) for i, f in tramos if texto[i:f].strip())
+        hallazgos = obligatorios
         hallazgos.sort(key=lambda h: (h.inicio, -(h.fin - h.inicio)))
         fusion: List[Hallazgo] = []
         for h in hallazgos:

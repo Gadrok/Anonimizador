@@ -26,7 +26,7 @@ lazy import pymupdf as fitz
 
 lazy from . import ocr, visuales
 from .categorias import CATEGORIAS
-lazy from .detector import RE_EMAIL, Detector, Hallazgo
+lazy from .detector import Detector, Hallazgo
 
 EXT_PDF = {".pdf"}
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
@@ -44,12 +44,12 @@ class Cancelado(Exception):
 
 @dataclass
 class Opciones:
-    renombrar: bool = False
     forzar_ocr: bool = False
     pdf_buscable: bool = True
     ocr_imagenes_incrustadas: bool = True
     dpi: int = 300
     carpeta_salida: Optional[str] = None
+    renombrar: bool = False
 
 
 @dataclass
@@ -333,7 +333,7 @@ def _analizar_pdf(ruta, opciones: Opciones, progreso, cancelado, categorias) -> 
                 texto2, unidades2 = _texto_desde_lineas(lineas, filtro=dentro)
                 if texto2.strip():
                     paginas.append(Pagina(i, "ocr_img", texto2, unidades2, opciones.dpi))
-            if rects_img or pag.get_drawings() or "firma" in categorias:
+            if (rects_img or pag.get_drawings() or "firma" in categorias) and categorias & {"csv", "cara", "firma"}:
                 if img is None:
                     img = _renderizar(pag, opciones.dpi)
                 # Trabajar en coordenadas del render incluso en PDF con /Rotate.
@@ -565,9 +565,6 @@ def _escribir(doc, activos, opciones, progreso):
     return _generar_plano(doc, activos, opciones)
 
 
-_PUNTUACION = set(" \t,.;:()[]{}\"'«»¿?¡!-")
-
-
 def _rects_de(pagina: Pagina, hallazgos: Sequence[Hallazgo], margen: float,
               margen_x: Optional[float] = None) -> List[Rect]:
     """Convierte intervalos de texto en rectángulos (uno por línea)."""
@@ -588,22 +585,8 @@ def _rects_de(pagina: Pagina, hallazgos: Sequence[Hallazgo], margen: float,
             if u.fin <= h.inicio:
                 continue
             x0, y0, x1, y1 = u.rect
-            n = max(1, u.fin - u.ini)
-            a = max(h.inicio, u.ini) - u.ini
-            b = min(h.fin, u.fin) - u.ini
-            if a > 0 or b < n:  # tramo parcial de una palabra
-                palabra = pagina.texto[u.ini:u.fin]
-                # si lo que queda fuera es solo puntuación, se tacha la palabra entera
-                if all(c in _PUNTUACION for c in palabra[:a]):
-                    a = 0
-                if all(c in _PUNTUACION for c in palabra[b:]):
-                    b = n
-            if a > 0 or b < n:
-                ancho = x1 - x0
-                medio = ancho / n * 0.5 if n > 1 and u.fin - u.ini > 1 and pagina.modo != "texto" else 0
-                nx0 = x0 + ancho * a / n - (medio if a > 0 else 0)
-                nx1 = x0 + ancho * b / n + (medio if b < n else 0)
-                x0, x1 = max(x0, nx0), min(x1, nx1)
+            # Unidad digital por carácter y unidad OCR por palabra. Nunca cortar
+            # la caja de un glifo o estimar anchuras parciales de palabras.
             if actual and abs(((y0 + y1) / 2) - ((actual[1] + actual[3]) / 2)) < max(y1 - y0, actual[3] - actual[1]) * 0.6 \
                     and x0 >= actual[0] - 2:
                 actual[0], actual[1] = min(actual[0], x0), min(actual[1], y0)
@@ -789,10 +772,13 @@ def _generar_pdf(doc: Documento, activos, opciones: Opciones, progreso) -> str:
                         rects_px.append(fitz.Rect(r))
                         rects_pdf.append(fitz.Rect(r[0] * e, r[1] * e, r[2] * e, r[3] * e) * p_orig.derotation_matrix)
             # No importar recursos originales con capas, recortes, fotos o contenido oculto.
-            if (original.get_ocgs() or p_orig.cropbox != p_orig.mediabox or p_orig.get_images()
+            visible = p_orig.rect * p_orig.derotation_matrix
+            fuera = any(not visible.contains(fitz.Rect(t["bbox"])) for t in p_orig.get_texttrace())
+            if (fuera or original.get_ocgs() or p_orig.cropbox != p_orig.mediabox or p_orig.get_images()
                     or p_orig.get_image_info() or p_orig.get_xobjects() or _texto_invisible(p_orig)
                     or p_orig.get_drawings() or any(p.extra.get("visuales") for p, _ in entradas)
-                    or original.xref_get_key(p_orig.xref, "Metadata")[0] != "null"):
+                    or any(original.xref_get_key(p_orig.xref, clave)[0] != "null"
+                           for clave in ("Metadata", "PieceInfo", "AA", "PresSteps"))):
                 _pagina_rasterizada(salida, p_orig, rects_px, rects_pdf, opciones.dpi,
                                     opciones.pdf_buscable and not _texto_invisible(p_orig) and not original.get_ocgs())
                 rasterizadas += 1
@@ -869,12 +855,18 @@ def _generar_plano(doc: Documento, activos, opciones: Opciones) -> str:
 def _limpiar_xml_word(raiz) -> None:
     from lxml import etree
     for el in list(raiz.iter()):
-        if not isinstance(el.tag, str) and el.getparent() is not None:
-            el.getparent().remove(el)
-            continue
         if not isinstance(el.tag, str):
+            if el.getparent() is not None:
+                el.getparent().remove(el)
             continue
         local = etree.QName(el).localname
+        if local in {"hyperlink", "ins", "moveTo", "fldSimple"}:
+            padre = el.getparent()
+            indice = padre.index(el)
+            for hijo in reversed(list(el)):
+                padre.insert(indice, hijo)
+            padre.remove(el)
+            continue
         if local in {"del", "moveFrom", "delText", "instrText", "delInstrText", "attachedTemplate",
                      "dataBinding", "commentRangeStart", "commentRangeEnd", "commentReference",
                      "ffData", "docVars", "mailMerge", "trackRevisions", "bookmarkStart", "bookmarkEnd"}:
@@ -882,8 +874,9 @@ def _limpiar_xml_word(raiz) -> None:
             continue
         for attr in list(el.attrib):
             nombre = etree.QName(attr).localname
-            if nombre in {"date", "dateUtc", "instr", "tooltip", "anchor"} or (
-                    nombre == "name" and local in {"docPr", "cNvPr"}):
+            if nombre == "name" and local in {"docPr", "cNvPr"}:
+                el.set(attr, "Imagen")
+            elif nombre in {"date", "dateUtc", "instr", "tooltip", "anchor"}:
                 del el.attrib[attr]
             elif nombre in ("author", "initials", "userId", "providerId"):
                 el.set(attr, "Anónimo" if nombre == "author" else "")
@@ -894,7 +887,6 @@ def _limpiar_xml_word(raiz) -> None:
 
 def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
     import docx
-    from docx.oxml.ns import qn
     from lxml import etree
 
     d = docx.Document(doc.ruta)

@@ -1,4 +1,5 @@
 """Exportación conservadora de tablas y párrafos en contenedores nuevos."""
+from dataclasses import replace
 import io
 import zipfile
 
@@ -37,23 +38,27 @@ def analizar(ruta, tipo, cancelado):
         aviso = "La copia ODT conserva solo los párrafos del cuerpo. Revisa tablas y saltos de línea."
     else:
         import openpyxl
-        libro = openpyxl.load_workbook(ruta, data_only=True, keep_links=False, read_only=True)
+        libro = openpyxl.load_workbook(ruta, data_only=True, keep_links=False)
         try:
             for hoja in libro.worksheets:
                 if hoja.sheet_state != "visible":
                     continue
                 valores, posiciones = [], []
-                for fila in hoja.iter_rows():
+                ocultas = [(d.min or 1, d.max or 16384) for d in hoja.column_dimensions.values() if d.hidden]
+                for i, fila in enumerate(hoja.iter_rows(), 1):
                     if cancelado():
                         raise Cancelado()
+                    fila_info = hoja.row_dimensions.get(i)
+                    if fila_info and fila_info.hidden:
+                        continue
                     for celda in fila:
-                        if celda.value is not None:
+                        if celda.value is not None and not any(a <= celda.column <= b for a, b in ocultas):
                             posiciones.append(celda.coordinate)
                             valores.append(str(celda.value).replace("\r", " ").replace("\n", " "))
                 paginas.append(Pagina(len(paginas), tipo, "\n".join(valores), extra={"celdas": posiciones}))
         finally:
             libro.close()
-        aviso = ("Excel conserva los valores como texto en hojas visibles, incluidas filas y columnas ocultas. "
+        aviso = ("Excel conserva solo valores visibles como texto. Se descartan filas, columnas y hojas ocultas. "
                  "Se omiten imágenes, formatos y fórmulas sin valor guardado.")
     if not any(p.texto.strip() for p in paginas):
         raise ValueError("No hay texto o valores para exportar. Convierte el documento a PDF.")
@@ -94,7 +99,6 @@ def _guardar_excel(z, doc, activos):
                 h = grupo[k]
                 if h.inicio >= fin:
                     break
-                from dataclasses import replace
                 locales.append(replace(h, inicio=max(0, h.inicio-inicio), fin=min(fin, h.fin)-inicio))
             celda = hoja[pos]
             celda.value = _sustituir(texto, locales)
