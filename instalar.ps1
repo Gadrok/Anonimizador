@@ -276,6 +276,7 @@ function Instalar {
     Paso 'Comprobando el código y el OCR de este equipo'
     New-Item -ItemType Directory -Force -Path (Join-Path $PROYECTO 'build') | Out-Null
     $informe = Join-Path $PROYECTO 'build\autoprueba-codigo.txt'
+    if (Test-Path -LiteralPath $informe) { Remove-Item -LiteralPath $informe -Force }
     $null = Ejecutar $PY @('app\main.py', '--autoprueba', $informe) '' -SinComprobar
     $texto = if (Test-Path -LiteralPath $informe) { [IO.File]::ReadAllText($informe, [Text.Encoding]::UTF8) } else { '' }
     if ($texto -notmatch 'AUTOPRUEBA SUPERADA') {

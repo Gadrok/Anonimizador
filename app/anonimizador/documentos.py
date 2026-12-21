@@ -15,14 +15,16 @@ En todos los casos se eliminan los metadatos del archivo resultante."""
 import io
 import os
 import re
-from dataclasses import dataclass, field
+import tempfile
+from . import verificacion
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 # Importaciones diferidas (Python 3.15, PEP 810): cada librería se carga la primera vez que se usa.
 lazy from PIL import Image, ImageDraw, ImageOps, ImageChops
 lazy import pymupdf as fitz
 
-lazy from . import ocr
+lazy from . import ocr, visuales
 from .categorias import CATEGORIAS
 lazy from .detector import RE_EMAIL, Detector, Hallazgo
 
@@ -30,7 +32,7 @@ EXT_PDF = {".pdf"}
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 EXT_DOCX = {".docx"}
 EXT_TEXTO = {".txt", ".md", ".csv"}
-EXTENSIONES = EXT_PDF | EXT_IMAGEN | EXT_DOCX | EXT_TEXTO
+EXTENSIONES = {".xlsx", ".odt"} | EXT_PDF | EXT_IMAGEN | EXT_DOCX | EXT_TEXTO
 
 Rect = Tuple[float, float, float, float]
 Progreso = Callable[[float, str], None]
@@ -42,6 +44,7 @@ class Cancelado(Exception):
 
 @dataclass
 class Opciones:
+    renombrar: bool = False
     forzar_ocr: bool = False
     pdf_buscable: bool = True
     ocr_imagenes_incrustadas: bool = True
@@ -74,6 +77,7 @@ class Documento:
     hallazgos: List[List[Hallazgo]] = field(default_factory=list)
     avisos: List[str] = field(default_factory=list)
     num_paginas: int = 0
+    huella: bytes = b""
 
     @property
     def nombre(self) -> str:
@@ -81,10 +85,14 @@ class Documento:
 
     def reanalizar(self, detector: Detector) -> None:
         self.hallazgos = detector.analizar([p.texto for p in self.paginas])
+        for p, grupo in zip(self.paginas, self.hallazgos):
+            grupo.extend(p.extra.get("visuales", []))
 
 
 def tipo_de(ruta: str) -> Optional[str]:
     ext = os.path.splitext(ruta)[1].lower()
+    if ext in (".xlsx", ".odt"):
+        return ext[1:]
     if ext in EXT_PDF:
         return "pdf"
     if ext in EXT_IMAGEN:
@@ -103,18 +111,25 @@ def analizar(ruta: str, detector: Detector, opciones: Opciones,
              cancelado: Optional[Callable[[], bool]] = None) -> Documento:
     progreso = progreso or (lambda f, m: None)
     cancelado = cancelado or (lambda: False)
+    digest = verificacion.huella(ruta)
     tipo = tipo_de(ruta)
     if tipo == "pdf":
-        doc = _analizar_pdf(ruta, opciones, progreso, cancelado)
+        doc = _analizar_pdf(ruta, opciones, progreso, cancelado, detector.categorias)
     elif tipo == "imagen":
-        doc = _analizar_imagen(ruta, opciones, progreso, cancelado)
+        doc = _analizar_imagen(ruta, opciones, progreso, cancelado, detector.categorias)
     elif tipo == "docx":
-        doc = _analizar_docx(ruta, progreso, cancelado)
+        doc = _analizar_docx(ruta, progreso, cancelado, detector.categorias)
+    elif tipo in ("xlsx", "odt"):
+        from . import oficina
+        doc = oficina.analizar(ruta, tipo, cancelado)
     elif tipo == "plano":
         doc = _analizar_plano(ruta)
     else:
         raise ValueError("Formato no admitido")
     progreso(0.97, "Buscando datos personales")
+    doc.huella = digest
+    if "nombre" in detector.categorias and not detector.usa_spacy:
+        doc.avisos.append("Modelo de lenguaje no disponible. Revisa los nombres manualmente.")
     doc.reanalizar(detector)
     if tipo in ("pdf", "imagen") and not any(p.texto.strip() for p in doc.paginas):
         doc.avisos.append("No se ha podido leer texto en el documento.")
@@ -161,6 +176,8 @@ def _puntuacion(lineas: List[ocr.Linea]) -> Tuple[int, float]:
 
 def _ocr_orientado(img: Image.Image) -> Tuple[List[ocr.Linea], int]:
     """OCR probando giros de 90/180/270 grados si el texto leído no parece correcto."""
+    if all(a == b for a, b in img.getextrema()):
+        return [], 0
     lineas = ocr.reconocer(img)
     buenas, ratio = _puntuacion(lineas)
     if buenas >= 25 and ratio >= 0.45:
@@ -184,7 +201,8 @@ def _abrir_pdf(ruta: str):
             # incorpora al contenido los formularios rellenos y las anotaciones visibles
             pdf.bake(annots=True, widgets=True)
         except Exception:
-            pass
+            pdf.close()
+            raise
     return pdf
 
 
@@ -194,13 +212,13 @@ def _cobertura_imagenes(pagina) -> Tuple[float, List[Rect]]:
     total = 0.0
     try:
         for info in pagina.get_image_info():
-            r = fitz.Rect(info["bbox"]) & pagina.rect
+            r = fitz.Rect(info["bbox"]) & (pagina.rect * pagina.derotation_matrix)
             if r.is_empty:
                 continue
             rects.append(tuple(r))
             total += abs(r)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise ValueError("No se pudieron analizar las imágenes del PDF.") from exc
     return min(1.0, total / area), rects
 
 
@@ -212,8 +230,8 @@ def _texto_invisible(pagina) -> float:
         invis = sum(len(t["chars"]) for t in trazas if t.get("type") == 3 or t.get("opacity", 1) == 0)
         total = sum(len(t["chars"]) for t in trazas) or 1
         return invis / total
-    except Exception:
-        return 0.0
+    except Exception as exc:
+        raise ValueError("No se pudo analizar la capa de texto.") from exc
 
 
 def _texto_digital(pagina) -> Tuple[str, List[Unidad]]:
@@ -255,7 +273,7 @@ def _texto_digital(pagina) -> Tuple[str, List[Unidad]]:
     return "".join(partes), unidades
 
 
-def _analizar_pdf(ruta, opciones: Opciones, progreso, cancelado) -> Documento:
+def _analizar_pdf(ruta, opciones: Opciones, progreso, cancelado, categorias) -> Documento:
     pdf = _abrir_pdf(ruta)
     paginas: List[Pagina] = []
     avisos: List[str] = []
@@ -282,20 +300,32 @@ def _analizar_pdf(ruta, opciones: Opciones, progreso, cancelado) -> Documento:
                 texto, unidades = _texto_desde_lineas(lineas)
                 paginas.append(Pagina(i, "ocr", texto, unidades, opciones.dpi,
                                       {"lineas": lineas, "tam": img.size, "giro": giro}))
+                visuales.explorar(paginas[-1], img.rotate(giro, expand=True) if giro else img, categorias)
                 continue
 
             texto, unidades = _texto_digital(pag)
             paginas.append(Pagina(i, "texto", texto, unidades))
 
-            grandes = [r for r in rects_img if abs(fitz.Rect(r)) > 0.08 * abs(pag.rect)]
-            if grandes and opciones.ocr_imagenes_incrustadas:
+            img = None
+            if rects_img and opciones.ocr_imagenes_incrustadas:
                 progreso(i / max(n, 1) * 0.95, f"Revisando imágenes de la página {i + 1} de {n}")
                 img = _renderizar(pag, opciones.dpi)
                 esc = opciones.dpi / 72.0
                 # las cajas de imagen están en coordenadas sin rotar; se pasan a las del render
                 mat = pag.rotation_matrix * fitz.Matrix(esc, esc)
-                zonas = [fitz.Rect(r) * mat for r in grandes]
-                lineas = ocr.reconocer(img)
+                zonas = [fitz.Rect(r) * mat for r in rects_img]
+                if cobertura < 0.08 and len(zonas) == 1:
+                    # Un DNI pequeño pierde resolución si Windows reduce todo el folio.
+                    r = zonas[0].irect
+                    lineas = ocr.reconocer(img.crop(tuple(r)))
+                    for linea in lineas:
+                        for palabra in linea:
+                            palabra.x0 += r.x0
+                            palabra.x1 += r.x0
+                            palabra.y0 += r.y0
+                            palabra.y1 += r.y0
+                else:
+                    lineas = ocr.reconocer(img)
 
                 def dentro(p, zonas=zonas):
                     cx, cy = (p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2
@@ -303,6 +333,18 @@ def _analizar_pdf(ruta, opciones: Opciones, progreso, cancelado) -> Documento:
                 texto2, unidades2 = _texto_desde_lineas(lineas, filtro=dentro)
                 if texto2.strip():
                     paginas.append(Pagina(i, "ocr_img", texto2, unidades2, opciones.dpi))
+            if rects_img or pag.get_drawings() or "firma" in categorias:
+                if img is None:
+                    img = _renderizar(pag, opciones.dpi)
+                # Trabajar en coordenadas del render incluso en PDF con /Rotate.
+                mat = pag.rotation_matrix * fitz.Matrix(opciones.dpi/72, opciones.dpi/72)
+                vista = Pagina(i, "ocr_img", texto, [Unidad(u.ini, u.fin, tuple(fitz.Rect(u.rect)*mat))
+                                                     for u in unidades], opciones.dpi)
+                visuales.explorar(vista, img, categorias)
+                if vista.extra["visuales"]:
+                    vista.texto = ""
+                    vista.unidades = []
+                    paginas.append(vista)
     finally:
         pdf.close()
     if paginas_ocr:
@@ -330,23 +372,25 @@ def _fotogramas(ruta: str) -> List[Image.Image]:
     return marcos or [ImageOps.exif_transpose(img).convert("RGB")]
 
 
-def _analizar_imagen(ruta, opciones: Opciones, progreso, cancelado) -> Documento:
+def _pagina_imagen(img, indice, modo, categorias):
+    factor = max(1.0, 1800 / max(img.size))
+    ampliada = (img.resize((int(img.width*factor), int(img.height*factor)), Image.LANCZOS)
+                if factor > 1 else img)
+    lineas, giro = _ocr_orientado(ampliada)
+    texto, unidades = _texto_desde_lineas(lineas, escala=1/factor)
+    p = Pagina(indice, modo, texto, unidades, extra={"tam": img.size, "giro": giro})
+    visuales.explorar(p, img.rotate(giro, expand=True) if giro else img, categorias)
+    return p
+
+
+def _analizar_imagen(ruta, opciones: Opciones, progreso, cancelado, categorias) -> Documento:
     marcos = _fotogramas(ruta)
     paginas = []
     for i, img in enumerate(marcos):
         if cancelado():
             raise Cancelado()
         progreso(i / len(marcos) * 0.95, f"Reconociendo texto (OCR) {i + 1} de {len(marcos)}")
-        # las fotos pequeñas se amplían para mejorar el OCR
-        factor = 1.0
-        if max(img.size) < 1800:
-            factor = 1800 / max(img.size)
-            img_ocr = img.resize((int(img.width * factor), int(img.height * factor)), Image.LANCZOS)
-        else:
-            img_ocr = img
-        lineas, giro = _ocr_orientado(img_ocr)
-        texto, unidades = _texto_desde_lineas(lineas, escala=1 / factor)
-        paginas.append(Pagina(i, "ocr", texto, unidades, extra={"tam": img.size, "giro": giro}))
+        paginas.append(_pagina_imagen(img, i, "ocr", categorias))
     return Documento(ruta, "imagen", paginas, num_paginas=len(marcos))
 
 
@@ -372,7 +416,7 @@ def _xml_de(parte):
     from lxml import etree
     if hasattr(parte, "_element"):
         return parte._element, False
-    return etree.fromstring(parte.blob), True
+    return etree.fromstring(parte.blob, etree.XMLParser(resolve_entities=False, no_network=True)), True
 
 
 def _parrafos(raiz):
@@ -411,7 +455,7 @@ def _imagenes_word(docx_doc):
     return res
 
 
-def _analizar_docx(ruta, progreso=None, cancelado=None) -> Documento:
+def _analizar_docx(ruta, progreso, cancelado, categorias) -> Documento:
     import docx
     progreso = progreso or (lambda f, m: None)
     cancelado = cancelado or (lambda: False)
@@ -434,24 +478,16 @@ def _analizar_docx(ruta, progreso=None, cancelado=None) -> Documento:
         except Exception:
             no_legibles += 1
             continue
-        if min(img.size) < 40:
-            continue
-        img = img.convert("RGB")
-        factor = 1.0
-        img_ocr = img
-        if max(img.size) < 1800:
-            factor = 1800 / max(img.size)
-            img_ocr = img.resize((int(img.width * factor), int(img.height * factor)), Image.LANCZOS)
-        lineas, giro = _ocr_orientado(img_ocr)
-        texto, unidades = _texto_desde_lineas(lineas, escala=1 / factor)
-        paginas.append(Pagina(1000 + k, "docx_img", texto, unidades,
-                              extra={"parte": str(parte.partname), "tam": img.size, "giro": giro}))
+        if getattr(img, "n_frames", 1) != 1:
+            raise ValueError("Convierte las imágenes animadas del Word a PNG antes de analizar.")
+        pagina = _pagina_imagen(img.convert("RGB"), 1000+k, "docx_img", categorias)
+        pagina.extra["parte"] = str(parte.partname)
+        paginas.append(pagina)
     otras = sum(1 for p in d.part.package.iter_parts()
                 if p.content_type.startswith("image/") and p.content_type not in _FORMATOS_IMG_WORD
                 and not str(p.partname).startswith("/docProps"))
     if otras + no_legibles:
-        avisos.append(f"El Word contiene {otras + no_legibles} imagen(es) en un formato que no se puede revisar "
-                      "(p. ej. EMF/WMF); compruébalas a mano.")
+        raise ValueError("Hay imágenes de Word que no se pueden revisar. Convierte el documento a PDF.")
     return Documento(ruta, "docx", paginas, avisos=avisos, num_paginas=len(paginas))
 
 
@@ -476,23 +512,50 @@ def _analizar_plano(ruta) -> Documento:
 def ruta_salida(ruta: str, opciones: Opciones, ext: Optional[str] = None) -> str:
     carpeta = opciones.carpeta_salida or os.path.dirname(ruta)
     base, ext0 = os.path.splitext(os.path.basename(ruta))
+    if opciones.renombrar:
+        base = "Documento"
     ext = ext or ext0
     destino = os.path.join(carpeta, f"{base}_anonimizado{ext}")
     k = 2
-    while os.path.exists(destino):
+    while os.path.lexists(destino):
         destino = os.path.join(carpeta, f"{base}_anonimizado ({k}){ext}")
         k += 1
     return destino
 
 
 def hallazgos_activos(doc: Documento, excluidos: Set[Tuple[str, str]]) -> List[List[Hallazgo]]:
-    return [[h for h in pag if h.clave not in excluidos] for pag in doc.hallazgos]
+    return [[h for h in pag if h.clave not in excluidos and (doc.ruta, *h.clave) not in excluidos] for pag in doc.hallazgos]
 
 
 def generar(doc: Documento, excluidos: Set[Tuple[str, str]], opciones: Opciones,
             progreso: Optional[Progreso] = None) -> str:
     progreso = progreso or (lambda f, m: None)
     activos = hallazgos_activos(doc, excluidos)
+    carpeta = opciones.carpeta_salida or os.path.dirname(os.path.abspath(doc.ruta))
+    if verificacion.huella(doc.ruta) != doc.huella:
+        raise ValueError("El original ha cambiado. Analízalo de nuevo.")
+    with tempfile.TemporaryDirectory(dir=carpeta, prefix=".anon-") as tmp:
+        copia = _escribir(doc, activos, replace(opciones, carpeta_salida=tmp), progreso)
+        if verificacion.huella(doc.ruta) != doc.huella:
+            raise ValueError("El original ha cambiado durante la generación.")
+        verificacion.comprobar(copia, doc, activos)
+        while True:
+            destino = ruta_salida(doc.ruta, opciones, os.path.splitext(copia)[1])
+            try:
+                # Ambas operaciones fallan si alguien ya ha ocupado el nombre.
+                if os.name == "nt":
+                    os.rename(copia, destino)
+                else:
+                    os.link(copia, destino)
+                return destino
+            except FileExistsError:
+                continue
+
+
+def _escribir(doc, activos, opciones, progreso):
+    if doc.tipo in ("xlsx", "odt"):
+        from . import oficina
+        return oficina.generar(doc, activos, opciones)
     if doc.tipo == "pdf":
         return _generar_pdf(doc, activos, opciones, progreso)
     if doc.tipo == "imagen":
@@ -508,13 +571,15 @@ _PUNTUACION = set(" \t,.;:()[]{}\"'«»¿?¡!-")
 def _rects_de(pagina: Pagina, hallazgos: Sequence[Hallazgo], margen: float,
               margen_x: Optional[float] = None) -> List[Rect]:
     """Convierte intervalos de texto en rectángulos (uno por línea)."""
-    rects: List[Rect] = []
+    rects = [pagina.extra["cajas"][h.texto] for h in hallazgos if h.inicio < 0]
     unidades = pagina.unidades
     if not unidades:
         return rects
     inicios = [u.ini for u in unidades]
     import bisect
     for h in hallazgos:
+        if h.inicio < 0:
+            continue
         k = max(0, bisect.bisect_right(inicios, h.inicio) - 1)
         actual: Optional[List[float]] = None
         while k < len(unidades) and unidades[k].ini < h.fin:
@@ -606,39 +671,25 @@ def _capa_texto(pagina_pdf, pag: Pagina, ocultos: Sequence[Hallazgo], escala: fl
                     break
                 u = pag.unidades[idx]
                 idx += 1
-                if any(h.inicio < u.fin and u.ini < h.fin for h in ocultos):
+                if any((h.inicio < u.fin and u.ini < h.fin) or
+                       (h.inicio < 0 and fitz.Rect(u.rect).intersects(pag.extra["cajas"][h.texto]))
+                       for h in ocultos):
                     volcar(tramo)
                     tramo = []
                 else:
                     tramo.append(p)
             volcar(tramo)
         escritor.write_text(pagina_pdf, render_mode=3)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise ValueError("Falló la creación de la capa de texto.") from exc
 
 
 def _limpiar_metadatos_pdf(pdf) -> None:
-    try:
-        pdf.set_metadata({k: "" for k in ("title", "author", "subject", "keywords", "creator", "producer",
-                                          "creationDate", "modDate", "trapped")})
-    except Exception:
-        try:
-            pdf.set_metadata({})
-        except Exception:
-            pass
-    try:
-        pdf.del_xml_metadata()
-    except Exception:
-        pass
-    try:
-        pdf.set_toc([])
-    except Exception:
-        pass
-    try:
-        for nombre in list(pdf.embfile_names()):
-            pdf.embfile_del(nombre)
-    except Exception:
-        pass
+    pdf.set_metadata({})
+    pdf.del_xml_metadata()
+    pdf.set_toc([])
+    for nombre in list(pdf.embfile_names()):
+        pdf.embfile_del(nombre)
 
 
 def _posiciones_intactas(pag: Pagina, hs: Sequence[Hallazgo], pagina_pdf) -> bool:
@@ -672,6 +723,12 @@ def _pagina_rasterizada(salida, p_fuente, rects_px, rects_pdf, dpi: int, buscabl
         fuente = fitz.Font("helv")
         escritor = fitz.TextWriter(nueva.rect)
         rot = p_fuente.rotation_matrix
+        # Rehacer la capa con las palabras que quedan después de la redacción real.
+        if rects_pdf and not p_fuente.parent.get_ocgs():
+            for rect in rects_pdf:
+                p_fuente.add_redact_annot(rect)
+            p_fuente.apply_redactions(images=0, graphics=0)
+            rects_pdf = []
         for w in p_fuente.get_text("words"):
             r = fitz.Rect(w[:4])
             if any(r.intersects(fitz.Rect(x)) for x in rects_pdf):
@@ -682,8 +739,8 @@ def _pagina_rasterizada(salida, p_fuente, rects_px, rects_pdf, dpi: int, buscabl
             tam = max(1.5, min(tam * 1.5, tam * rr.width / ancho))
             escritor.append((rr.x0, rr.y1 - rr.height * 0.2), w[4], font=fuente, fontsize=tam)
         escritor.write_text(nueva, render_mode=3)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise ValueError("Error al reconstruir la página.") from exc
 
 
 def _generar_pdf(doc: Documento, activos, opciones: Opciones, progreso) -> str:
@@ -731,6 +788,15 @@ def _generar_pdf(doc: Documento, activos, opciones: Opciones, progreso) -> str:
                     for r in _rects_de(pag, hs, pag.dpi / 72.0 * 1.2):
                         rects_px.append(fitz.Rect(r))
                         rects_pdf.append(fitz.Rect(r[0] * e, r[1] * e, r[2] * e, r[3] * e) * p_orig.derotation_matrix)
+            # No importar recursos originales con capas, recortes, fotos o contenido oculto.
+            if (original.get_ocgs() or p_orig.cropbox != p_orig.mediabox or p_orig.get_images()
+                    or p_orig.get_image_info() or p_orig.get_xobjects() or _texto_invisible(p_orig)
+                    or p_orig.get_drawings() or any(p.extra.get("visuales") for p, _ in entradas)
+                    or original.xref_get_key(p_orig.xref, "Metadata")[0] != "null"):
+                _pagina_rasterizada(salida, p_orig, rects_px, rects_pdf, opciones.dpi,
+                                    opciones.pdf_buscable and not _texto_invisible(p_orig) and not original.get_ocgs())
+                rasterizadas += 1
+                continue
             if rects_pdf:
                 for r in rects_pdf:
                     p_orig.add_redact_annot(r, fill=(0, 0, 0))
@@ -743,11 +809,6 @@ def _generar_pdf(doc: Documento, activos, opciones: Opciones, progreso) -> str:
                                         opciones.dpi, opciones.pdf_buscable)
                     rasterizadas += 1
                     continue
-            for enlace in list(p_orig.get_links()):
-                try:
-                    p_orig.delete_link(enlace)
-                except Exception:
-                    pass
             salida.insert_pdf(original, from_page=i, to_page=i, links=False, annots=False)
         _limpiar_metadatos_pdf(salida)
         destino = ruta_salida(doc.ruta, opciones, ".pdf")
@@ -771,7 +832,11 @@ def _generar_imagen(doc: Documento, activos, opciones: Opciones, progreso) -> st
     ext = os.path.splitext(doc.ruta)[1].lower()
     if len(resultado) > 1:
         destino = ruta_salida(doc.ruta, opciones, ".pdf")
-        resultado[0].save(destino, save_all=True, append_images=resultado[1:], resolution=300)
+        with fitz.open() as pdf:
+            for img in resultado:
+                pagina = pdf.new_page(width=img.width * 72/300, height=img.height * 72/300)
+                pagina.insert_image(pagina.rect, stream=_a_jpeg(img))
+            pdf.save(destino)
         return destino
     destino = ruta_salida(doc.ruta, opciones)
     formato = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF",
@@ -803,18 +868,28 @@ def _generar_plano(doc: Documento, activos, opciones: Opciones) -> str:
 
 def _limpiar_xml_word(raiz) -> None:
     from lxml import etree
-    for el in raiz.iter():
+    for el in list(raiz.iter()):
+        if not isinstance(el.tag, str) and el.getparent() is not None:
+            el.getparent().remove(el)
+            continue
         if not isinstance(el.tag, str):
             continue
         local = etree.QName(el).localname
+        if local in {"del", "moveFrom", "delText", "instrText", "delInstrText", "attachedTemplate",
+                     "dataBinding", "commentRangeStart", "commentRangeEnd", "commentReference",
+                     "ffData", "docVars", "mailMerge", "trackRevisions", "bookmarkStart", "bookmarkEnd"}:
+            el.getparent().remove(el)
+            continue
         for attr in list(el.attrib):
             nombre = etree.QName(attr).localname
-            if nombre in ("author", "initials", "userId", "providerId"):
+            if nombre in {"date", "dateUtc", "instr", "tooltip", "anchor"} or (
+                    nombre == "name" and local in {"docPr", "cNvPr"}):
+                del el.attrib[attr]
+            elif nombre in ("author", "initials", "userId", "providerId"):
                 el.set(attr, "Anónimo" if nombre == "author" else "")
             elif nombre in ("descr", "title", "alt") and local in ("docPr", "cNvPr", "shape", "imagedata", "rect"):
                 del el.attrib[attr]
-        if local == "instrText" and el.text:
-            el.text = RE_EMAIL.sub("[EMAIL]", el.text)
+
 
 
 def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
@@ -847,14 +922,12 @@ def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
                 offs.append((el, p0, p0 + len(t)))
                 p0 += len(t)
             for s, e, cat in sorted(locales, reverse=True):
-                marcador_puesto = False
                 afectados = [(el, a, b) for el, a, b in offs if el is not None and a < e and b > s]
                 for idx, (el, a, b) in enumerate(afectados):
                     txt = el.text or ""
                     ls, le = max(s, a) - a, min(e, b) - a
                     if idx == 0:
                         nuevo = txt[:ls] + _marcador(cat) + txt[le:]
-                        marcador_puesto = True
                     else:
                         nuevo = txt[:ls] + txt[le:]
                     el.text = nuevo
@@ -868,14 +941,13 @@ def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
                         offs2.append((el, p0, p0 + largo))
                         p0 += largo
                     offs = offs2
-                _ = marcador_puesto
         if es_blob:
             parte._blob = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
 
     # imágenes incrustadas: se tachan los píxeles y se guardan sin metadatos
     imagenes = {str(p.partname): p for p in _imagenes_word(d)}
     for pag, hs in zip(doc.paginas, activos):
-        if pag.modo != "docx_img" or not hs:
+        if pag.modo != "docx_img":
             continue
         parte = imagenes.get(pag.extra.get("parte"))
         if parte is None:
@@ -888,9 +960,10 @@ def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
         img = _tachar_imagen(img, _rects_de(pag, hs, margen), pag.extra.get("giro", 0))
         if modo == "RGBA":
             alfa = original.convert("RGBA").getchannel("A")
-            img = img.convert("RGBA")
-            img.putalpha(alfa)
+            img = Image.composite(img, Image.new("RGB", img.size, "white"), alfa)
+            img = _tachar_imagen(img, _rects_de(pag, hs, margen), pag.extra.get("giro", 0))
         salida = io.BytesIO()
+        img.info.clear()
         img.save(salida, format=formato, **({"quality": 92} if formato in ("JPEG", "WEBP") else {}))
         parte._blob = salida.getvalue()
 
@@ -899,56 +972,55 @@ def _generar_docx(doc: Documento, activos, opciones: Opciones) -> str:
         nombre = str(parte.partname)
         if not (nombre.startswith("/word/") and nombre.endswith(".xml")):
             continue
-        try:
-            raiz, es_blob = _xml_de(parte)
-        except Exception:
-            continue
+        raiz, es_blob = _xml_de(parte)
         _limpiar_xml_word(raiz)
         if es_blob:
             parte._blob = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
 
-    # enlaces externos con datos personales (mailto:, tel:, direcciones con correo)
-    for parte in d.part.package.iter_parts():
-        try:
-            relaciones = list(parte.rels.values())
-        except Exception:
-            continue
-        for rel in relaciones:
-            if rel.is_external and rel.reltype.endswith("/hyperlink"):
-                destino_rel = str(rel.target_ref or "")
-                if destino_rel.lower().startswith(("mailto:", "tel:", "sms:", "callto:")) or RE_EMAIL.search(destino_rel):
-                    rel._target = "#"
-
-    # miniatura de vista previa (puede mostrar la primera página original)
-    for parte in d.part.package.iter_parts():
-        if str(parte.partname).startswith("/docProps/thumbnail"):
-            try:
-                mini = Image.open(io.BytesIO(parte.blob))
-                blanca = Image.new("RGB", mini.size, "white")
-                b = io.BytesIO()
-                blanca.save(b, format=mini.format or "JPEG")
-                parte._blob = b.getvalue()
-            except Exception:
-                pass
-
-    # metadatos
-    cp = d.core_properties
-    for campo in ("author", "last_modified_by", "title", "subject", "keywords", "comments",
-                  "category", "content_status", "identifier", "version", "language"):
-        try:
-            setattr(cp, campo, "")
-        except Exception:
-            pass
-    for parte in d.part.package.iter_parts():
-        if str(parte.partname) == "/docProps/app.xml":
-            try:
-                raiz = etree.fromstring(parte.blob)
-                for el in list(raiz):
-                    if etree.QName(el).localname in ("Company", "Manager", "HyperlinkBase"):
-                        raiz.remove(el)
-                parte._blob = etree.tostring(raiz, xml_declaration=True, encoding="UTF-8", standalone=True)
-            except Exception:
-                pass
+    # El escritor de OPC solo guarda partes accesibles desde las relaciones restantes.
+    paquete = d.part.package
+    for parte in [paquete, *paquete.iter_parts()]:
+        for rid, rel in list(parte.rels.items()):
+            if rel.is_external:
+                del parte.rels[rid]
+                continue
+            nombre = str(rel.target_part.partname)
+            if nombre.startswith(("/docProps/", "/customXml/", "/word/comments", "/word/people",
+                                  "/word/embeddings/", "/word/charts/", "/word/diagrams/", "/word/glossary/")):
+                del parte.rels[rid]
     destino = ruta_salida(doc.ruta, opciones)
     d.save(destino)
     return destino
+
+
+def vista_previa(doc, pag, hallazgo):
+    """Miniatura bajo demanda de la zona seleccionada, sin escribir imágenes en disco."""
+    if doc.tipo == "pdf":
+        with _abrir_pdf(doc.ruta) as pdf:
+            original = pdf[pag.indice]
+            imagen = _renderizar(original, 110)
+            if pag.modo == "texto":
+                matriz = original.rotation_matrix * fitz.Matrix(110/72, 110/72)
+            else:
+                matriz = fitz.Matrix(110/pag.dpi, 110/pag.dpi)
+    elif doc.tipo == "imagen":
+        with Image.open(doc.ruta) as im:
+            im.seek(pag.indice)
+            imagen = ImageOps.exif_transpose(im).convert("RGB")
+        matriz = fitz.Matrix(1, 1)
+    elif pag.modo == "docx_img":
+        import zipfile
+        with zipfile.ZipFile(doc.ruta) as z:
+            imagen = Image.open(io.BytesIO(z.read(pag.extra["parte"].lstrip("/")))).convert("RGB")
+        matriz = fitz.Matrix(1, 1)
+    else:
+        return None
+    if pag.extra.get("giro"):
+        imagen = imagen.rotate(pag.extra["giro"], expand=True)
+    dibujo = ImageDraw.Draw(imagen)
+    for r in _rects_de(pag, [hallazgo], 2):
+        dibujo.rectangle(tuple(fitz.Rect(r)*matriz), outline="#d42917", width=max(3, imagen.width//300))
+    imagen.thumbnail((950, 1200))
+    buf = io.BytesIO()
+    imagen.save(buf, "PNG")
+    return buf.getvalue()

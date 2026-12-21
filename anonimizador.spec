@@ -133,7 +133,8 @@ if sys.platform == "darwin":
                 "LSHandlerRank": "Alternate",
                 "LSItemContentTypes": ["com.adobe.pdf", "public.jpeg", "public.png", "public.tiff",
                                        "com.microsoft.bmp", "org.webmproject.webp",
-                                       "org.openxmlformats.wordprocessingml.document", "public.plain-text"],
+                                       "org.openxmlformats.wordprocessingml.document", "org.openxmlformats.spreadsheetml.sheet",
+                                       "org.oasis-open.opendocument.text", "public.plain-text"],
             }],
         },
     )
