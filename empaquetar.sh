@@ -48,5 +48,8 @@ for carpeta in "$MAC" "$WIN"; do
     echo "Creado paquetes/$nombre.zip"
 done
 if [ -f dist/Anonimizador/Anonimizador.exe ]; then
-    (cd dist && python3 -m zipfile -c "$SALIDA/Anonimizador-$VERSION-Windows-portatil.zip" Anonimizador)
+    mkdir -p "$TMP/portatil"
+    cp -R dist/Anonimizador "$TMP/portatil/"
+    cp LEEME-WINDOWS.txt VERIFICACION.txt "$TMP/portatil/Anonimizador/"
+    (cd "$TMP/portatil" && python3 -m zipfile -c "$SALIDA/Anonimizador-$VERSION-Windows-portatil.zip" Anonimizador)
 fi

@@ -23,12 +23,27 @@ jobs:
         run: |
           osacompile -o "$RUNNER_TEMP/inicio.scpt" macos/*.applescript
           osacompile -o "$RUNNER_TEMP/ventana.app" instalador/instalador.applescript
-          bash instalador/compilar.sh --solo-compilar || { tail -100 ~/Library/Logs/Anonimizador-instalador.log; exit 1; }
+          bash instalador/compilar.sh || { tail -100 ~/Library/Logs/Anonimizador-instalador.log; exit 1; }
           du -sh dist/Anonimizador.app
+          grep -q '^FIN|OK|' .instalacion/estado.txt
+          hdiutil verify dmg/*.dmg
       - name: Compilar y autoprobar en Windows
         if: runner.os == 'Windows'
         shell: powershell
-        run: .\instalar.ps1 -SoloCompilar -SinVentana
+        run: .\instalar.ps1 -SinVentana -Escritorio
+      - name: Verificar instalación y retirada en el equipo temporal
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $destino = "$env:LOCALAPPDATA\Programs\Anonimizador"
+          $clave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Anonimizador'
+          $rutas = @("$destino\Anonimizador.exe", "$destino\desinstalar.ps1", $clave,
+            (Join-Path ([Environment]::GetFolderPath('Programs')) 'Anonimizador.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Anonimizador.lnk'))
+          foreach ($ruta in $rutas) { if (!(Test-Path -LiteralPath $ruta)) { throw "Falta $ruta" } }
+          powershell.exe -NoProfile -File .\instalar.ps1 -Desinstalar
+          if ($LASTEXITCODE) { throw 'Falló la desinstalación' }
+          foreach ($ruta in $rutas) { if (Test-Path -LiteralPath $ruta) { throw "No se retiró $ruta" } }
       - name: Pruebas forenses en el entorno de compilación
         shell: bash
         env:
@@ -36,6 +51,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then py=.venv/Scripts/python.exe; else py=.venv/bin/python; fi
           "$py" -m unittest discover -s tests -p test_privacidad.py -v
+          "$py" -m unittest discover -s tests -p test_interfaz.py -v
       - name: Comprobar el informe y empaquetar
         shell: bash
         run: |

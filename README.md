@@ -1,7 +1,7 @@
 # Anonimizador
 
 **Autor y propietario:** Fernando Jesús Hernández Ruiz, Técnico de Administración General (TAG), Sección de Recursos Humanos, Ayuntamiento de Benalmádena (Málaga).
-**Versión actual:** 1.3.3 (diciembre de 2026), para macOS y para Windows.
+**Versión actual:** 1.4.0 (diciembre de 2026), para macOS y para Windows.
 **Idioma de trabajo:** español (código, comentarios, interfaz, documentación y conversación).
 
 
@@ -15,7 +15,7 @@ requirements.txt, requirements-macos.lock                           Dependencias
 requirements-windows.txt, requirements-windows.lock                 Dependencias de Windows
 requirements-build.txt                                              PyInstaller
 instalador/compilar.sh, instalador/instalador.applescript           Instalador de Mac (trabajo y ventana)
-macos/Instalar Anonimizador.app                                     Lanzador del instalador de Mac (plantilla)
+macos/Instalar Anonimizador.applescript                             Entrada desde el Editor de Scripts
 firma/                                                              Firma y notarización opcionales en Mac
 instalar.ps1, Instalar Anonimizador.cmd, instalador/instalador.ico  Instalador de Windows
 LEEME.txt, LEEME-WINDOWS.txt, VERIFICACION.txt                      Documentación que va en cada paquete
@@ -23,7 +23,7 @@ docs/                                                               Historial de
 empaquetar.sh                                                       Genera paquetes/Anonimizador-<versión>-macOS.zip y -Windows.zip
 ```
 
-**Generar los paquetes** (en Mac o Linux): `bash empaquetar.sh`. Crea en `paquetes/` los dos ZIP con la misma estructura que las entregas: en Mac, "Instalar Anonimizador.app", "Proyecto (código fuente)" y LEEME; en Windows, la carpeta del proyecto con "Instalar Anonimizador.cmd".
+**Generar los paquetes** (con Bash y Python 3): `bash empaquetar.sh`. Crea en `paquetes/` los dos ZIP con la misma estructura que las entregas: en Mac, "Instalar Anonimizador.applescript", "Proyecto" y LEEME; en Windows, la carpeta del proyecto con "Instalar Anonimizador.cmd".
 
 **Instalar en Windows directamente desde el repositorio:** descargar el repositorio (Code > Download ZIP), descomprimirlo en una carpeta propia (por ejemplo `C:\Anonimizador`) y abrir "Instalar Anonimizador.cmd".
 
@@ -51,6 +51,11 @@ Principio rector: **ningún documento sale del equipo**. Todo el análisis, el O
 | nacimiento | Fechas de nacimiento | [FECHA NAC.] | Sí |
 | matricula | Matrículas de vehículos | [MATRÍCULA] | Sí |
 | ip | Direcciones IP | [IP] | Sí |
+| csv | Código seguro de verificación y QR | [CÓDIGO] | Sí |
+| nrp | Número de registro de personal | [NRP] | Sí |
+| sensible | Indicaciones de salud, discapacidad y afiliación sindical | [SENSIBLE] | No, propuesta para revisar |
+| cara | Rostros con Apple Vision o Windows FaceAnalysis | Píxeles | No |
+| firma | Zonas de firma y sellos de color | Píxeles | No, propuesta para revisar |
 | fecha | Todas las fechas | [FECHA] | No |
 | personalizado | Términos que añade el usuario | [OCULTO] | Sí |
 
@@ -59,22 +64,25 @@ Principio rector: **ningún documento sale del equipo**. Todo el análisis, el O
 - **PDF digital:** el texto se elimina de verdad del archivo (redacción real con PyMuPDF, no un simple recuadro encima) y se dibuja un recuadro negro. Las imágenes incrustadas (por ejemplo, un DNI escaneado dentro del PDF) se leen con OCR y se borran los píxeles afectados.
 - **PDF escaneado e imágenes (JPG, PNG…):** OCR, tachado sobre la imagen y, opcionalmente, una capa de texto invisible seleccionable. Detecta páginas giradas. Elimina los metadatos EXIF de las fotos.
 - **Word (.docx) y texto (.txt):** sustitución por marcadores ([NOMBRE], [DNI]…). En Word también revisa con OCR las imágenes incrustadas, el texto alternativo de las imágenes, los enlaces mailto, el control de cambios, los comentarios y los autores de people.xml.
+- **Excel (.xlsx)** crea un libro nuevo con nombres de hoja neutros y valores visibles como texto. Descarta filas, columnas y hojas ocultas, imágenes, comentarios, formatos, enlaces y fórmulas. Si una fórmula carece de valor almacenado, la celda queda vacía. Revisa las fechas, los importes y los ceros iniciales.
+- **OpenDocument (.odt)** reconstruye los párrafos del cuerpo sin maquetación, imágenes, cabeceras ni estilos. Para conservar el aspecto de una hoja de cálculo o de un documento complejo, exporta a PDF antes de analizar.
 - **Metadatos:** las copias salen sin autor, programa, título, asunto, palabras clave, comentarios, empresa, responsable, XMP, enlaces ni adjuntos.
 
-El original nunca se modifica: se genera una copia con el sufijo `_anonimizado`, junto al original o en la carpeta que elija el usuario.
+La aplicación lee el original, compara su huella antes y después y verifica la copia cerrada en una carpeta temporal. Solo entonces reserva un nombre libre sin sobrescribir. Por defecto la ventana propone `Documento_anonimizado`. Puedes conservar el nombre original con el sufijo desde Opciones avanzadas. Evita carpetas sincronizadas cuando trabajes con datos confidenciales.
 
 ### Flujo de uso (interfaz gráfica minimalista, PySide6)
 
 1. Arrastrar uno o varios documentos (o una carpeta) a la ventana.
 2. Elegir las categorías (botones conmutables) y pulsar **Analizar**.
-3. **Revisión:** lista de lo detectado; se puede desmarcar lo que deba quedar visible o añadir textos que falten.
+3. **Revisión:** filtra por archivo, dato o categoría. Selecciona para leer contexto. Doble clic para recorrer las coincidencias, con recuadro en PDF e imágenes. Desmarca una fila o un documento para dejarlo visible. Puedes añadir términos.
 4. **Generar documentos anonimizados** y abrir el resultado o mostrarlo en Finder o en el Explorador.
 
 **Opciones avanzadas:** "Ocultar siempre" (textos que se tachan en todos los documentos), "No ocultar nunca" (por ejemplo, cargos públicos que firman en el ejercicio de sus funciones), "Forzar OCR" (PDF escaneados con una capa de texto mala), carpeta de salida y **Comprobar el OCR** (diagnóstico del motor de OCR del equipo; el resultado se copia al portapapeles).
 
 **Créditos (requisito obligatorio):** la ventana muestra un pie "Creado por Fernando Jesús Hernández Ruiz · Técnico de Administración General · Ayuntamiento de Benalmádena", que abre el diálogo **Acerca de** con versión, fecha y autoría. También aparece en el menú Ayuda, en la información del .app de Mac, en las propiedades del .exe de Windows (Detalles) y en los instaladores.
 
-**Limitaciones declaradas:** no detecta firmas manuscritas, sellos, fotografías de personas ni datos de salud descritos en texto libre. Siempre hay que revisar el resultado antes de difundirlo.
+**Limitaciones.** Un nombre aislado, una dirección incompleta, un rostro, un código dañado o un dato mal leído pueden escapar. Firmas y sellos se estiman por proximidad a una etiqueta o por la tinta de color. Las propuestas de datos sensibles se basan en palabras clave. Revisa y marca las que procedan. La verificación comprueba hallazgos activos, metadatos conocidos y el interior de las cajas de OCR. No certifica el anonimato. Revisa la copia antes de compartirla.
+
 
 ---
 
@@ -89,6 +97,8 @@ El original nunca se modifica: se genera una copia con el sufijo `_anonimizado`,
 | PySide6 Essentials | 6.12 | Interfaz gráfica (Qt). En macOS requiere macOS 14 o posterior |
 | PyMuPDF | 1.28.2 | Lectura, redacción real y guardado de PDF |
 | Pillow | 13 | Imágenes, tachado y EXIF |
+| zxing-cpp | 3.2.2 | QR legibles en el propio equipo |
+| openpyxl | 3.1.5 | Lectura y reconstrucción del libro de Excel |
 | python-docx y lxml | 1.2 y 6.2 | Word |
 | spaCy + es_core_news_md | 3.8.18 y 3.8.0 | Modelo de lenguaje para detectar nombres de persona |
 | pyobjc Vision y Quartz | 13.1 | OCR de Apple Vision (solo Mac) |
@@ -98,7 +108,7 @@ El original nunca se modifica: se genera una copia con el sufijo `_anonimizado`,
 
 Las dependencias van fijadas con versiones exactas y huellas SHA-256 en `requirements-macos.lock` y `requirements-windows.lock` (`uv pip sync --require-hashes`).
 
-### Estructura del código (unas 3.300 líneas, comentadas en español)
+### Estructura del código
 
 ```
 app/
@@ -111,6 +121,9 @@ app/
     nombres.py                 Listas de nombres, apellidos y palabras que se ignoran
     ocr.py                     Motores de OCR: Apple Vision (Mac), Windows.Media.Ocr (Windows), Tesseract (reserva)
     documentos.py              Abrir, detectar, tachar y guardar PDF, imágenes, Word y texto; limpieza de metadatos
+    oficina.py                 Exportación de valores y párrafos en XLSX y ODT
+    visuales.py                Detección local de QR y zonas para revisar
+    verificacion.py            Lectura posterior, metadatos, texto y píxeles
     gui.py                     Ventana (PySide6): selección, revisión, resultado, opciones, Acerca de
     diagnostico.py             "Comprobar el OCR"
     autoprueba.py              Autoprueba integrada frente a una referencia (9 documentos)
@@ -137,14 +150,14 @@ pyproject.toml, .python-version (3.15.2)
 
 ## 3. Instaladores (requisito: doble clic, sin Terminal ni consola)
 
-### macOS: "Instalar Anonimizador.app"
+### macOS con el Editor de Scripts
 
-Lanzador en bash que copia el proyecto a `~/Library/Application Support/Anonimizador/proyecto`, compila en el propio Mac un applet de AppleScript (`osacompile`) y lo abre. El applet muestra una **bienvenida** (créditos, explicación y botones Instalar y Cancelar) y después una **ventana con barra de progreso** mientras `instalador/compilar.sh` trabaja en segundo plano.
+Abre "Instalar Anonimizador.applescript" y pulsa ▶. El lanzador copia el proyecto a `~/Library/Application Support/Anonimizador/proyecto`, compila en el propio Mac un applet de AppleScript (`osacompile`) y lo abre. El applet muestra una **bienvenida** (créditos, explicación y botones Instalar y Cancelar) y después una **ventana con barra de progreso** mientras `instalador/compilar.sh` trabaja en segundo plano.
 
-Pasos de compilar.sh: comprobar el Mac, descargar uv (con huella SHA-256), descargar Python 3.15.2, crear el entorno, instalar componentes, autoprueba desde el código, compilar con PyInstaller, autoprueba de la app compilada, firma local (ad hoc), instalación atómica en Aplicaciones (conservando ajustes), registro en Launchpad y Spotlight, e imagen de disco `.dmg`. Si algo falla, no cambia nada y deja la versión anterior.
+Pasos de compilar.sh: comprobar el Mac, descargar uv (con huella SHA-256), descargar Python 3.15.2, crear el entorno, instalar componentes, autoprueba desde el código, compilar con PyInstaller, autoprueba de la app compilada, firma local (ad hoc), instalación atómica en Aplicaciones (conservando ajustes), registro en Launchpad y Spotlight, e imagen de disco `.dmg`. La versión anterior se conserva hasta que la nueva supera la autoprueba instalada. El .dmg se crea después y su fallo se comunica aparte.
 
 Registros: `~/Library/Logs/Anonimizador-instalador.log` (instalación) y `~/Library/Logs/Anonimizador.log` (app).
-Firma y notarización con certificado Developer ID: documentadas en el LEEME y en `firma/firmar_y_notarizar.sh`, pero **no se hacen** salvo que el autor lo pida.
+Firma y notarización con certificado Developer ID: documentadas en `firma/firmar_y_notarizar.sh`, pero **no se hacen** salvo que el autor lo pida.
 
 ### Windows: "Instalar Anonimizador.cmd" + "instalar.ps1"
 
@@ -153,7 +166,7 @@ Diseño copiado del instalador de otra app del autor, **El Apremiador**, que es 
 - **Ventana WinForms** (560 x 330, preparada para pantallas con escalado): título, créditos, explicación, casilla "Crear también un acceso en el escritorio", barra de progreso, tiempo transcurrido, botones Instalar, Cancelar y Ver registro, notificación al terminar y apertura de la app.
 - **Trabajador en segundo plano**, que comunica el progreso con un archivo de texto (`PASO|n|total|texto`, `FIN|OK|ruta|avisos`, `FIN|ERROR|mensaje`, `FIN|CANCELADO`) y atiende la cancelación con un archivo señal.
 
-Los 10 pasos son: comprobar el equipo (Windows 10 1809+, 64 bits, 3 GB libres, aviso si está en OneDrive y rechazo si los archivos del ZIP están sueltos en el Escritorio o en Documentos), uv 0.13.10 con huella SHA-256, Python 3.15.2 (`--no-bin --no-registry`), librerías, autoprueba desde el código con informe del idioma del OCR, compilación, autoprueba del .exe y tiempo de arranque, instalación atómica en `%LOCALAPPDATA%\Programs\Anonimizador` (con `.instalando` y `.anterior`, comprobación final y vuelta atrás si falla), accesos en el menú Inicio y en el escritorio con entrada en Configuración > Aplicaciones (con `desinstalar.ps1`), y un ZIP versionado "Anonimizador 1.3.3 (Windows).zip".
+Los 10 pasos son: comprobar el equipo (Windows 10 1809+, 64 bits, 3 GB libres, aviso si está en OneDrive y rechazo si los archivos del ZIP están sueltos en el Escritorio o en Documentos), uv 0.13.10 con huella SHA-256, Python 3.15.2 (`--no-bin --no-registry`), librerías, autoprueba desde el código con informe del idioma del OCR, compilación, autoprueba del .exe y tiempo de arranque, instalación atómica en `%LOCALAPPDATA%\Programs\Anonimizador` (con `.instalando` y `.anterior`, comprobación final y vuelta atrás si falla), accesos en el menú Inicio y en el escritorio con entrada en Configuración > Aplicaciones (con `desinstalar.ps1`), y un ZIP versionado "Anonimizador <versión> (Windows).zip".
 
 Ajustes en `HKEY_CURRENT_USER\Software\Anonimizador` (se conservan). Registros en `%LOCALAPPDATA%\Anonimizador\Logs\ultima-instalacion.log`.
 Uso avanzado: `instalar.ps1 -SoloCompilar -SinVentana` y `instalar.ps1 -Desinstalar`.
@@ -162,7 +175,7 @@ Uso avanzado: `instalar.ps1 -SoloCompilar -SinVentana` y `instalar.ps1 -Desinsta
 
 ## 4. Pruebas y verificación
 
-- `python -m unittest discover -s tests`: 10 pruebas. Incluyen la regresión frente a la 1.2.0 (13 documentos: mismos datos detectados, mismo texto final y ningún rastro recuperable) y la comprobación del OCR por plataforma con simuladores.
+- `python -m unittest discover -s tests`: regresión frente a los 13 documentos históricos, pruebas forenses y simuladores. Se exige ocultar además el CSV del informe. Se admiten cuatro lecturas concretas de Tesseract ya observadas con la 1.3.3. El archivo golden_1.2.0.json permanece intacto.
 - `tests/simuladores/probar_plataforma.py <win|mac> <app> [--con-tesseract] [--falla]`: simula Windows o Mac y ejecuta la autoprueba con ese motor.
 - **Pruebas forenses** (hechas en su momento): se comprobó con extracción de texto, búsqueda en el binario, capas, metadatos y EXIF que los datos se **borran** y no solo se tapan.
 - `VERIFICACION.txt` (Windows) explica cómo comprobar que la app no es dañina: no hace conexiones a internet ni borra archivos del usuario (con las búsquedas `Select-String` para comprobarlo).
@@ -183,15 +196,10 @@ Uso avanzado: `instalar.ps1 -SoloCompilar -SinVentana` y `instalar.ps1 -Desinsta
 
 ---
 
-## 6. Estado actual (diciembre de 2026) y pendientes
+## 6. Validación y entrega
 
-**Confirmado en equipos reales del autor:**
-- Windows 11 Pro (compilación 26300): uv, Python 3.15.2, librerías, autoprueba desde el código y del .exe (OCR de Windows en es-ES) y compilación funcionan; arranque medido de 0,706 s. Después se corrigió el fallo del paso 8 (desinstalador); **falta confirmar** que la 1.3.3 completa los 10 pasos en Windows.
-- macOS: la 1.3.2 se instaló correctamente, pero la ventana del instalador quedaba oculta. La 1.3.3 añade la bienvenida y la activación de la ventana; **falta confirmar** en el Mac que ahora se ve.
+Consulta [el estándar de instalación](docs/Estándar%20del%20instalador.md) y [las notas de entrega](docs/Entrega.md). La compilación de cada sistema utiliza su propio archivo de dependencias con huellas. GitHub Actions ejecuta la autoprueba local y compilada, las pruebas forenses y el empaquetado. Una etiqueta que coincida con la versión publica ambos instaladores y la carpeta portátil de Windows.
 
-**Pendiente u opcional:**
-- Confirmar las dos instalaciones de la 1.3.3.
-- Firma y notarización con Developer ID en Mac (solo si el autor lo pide).
-- Posibles mejoras: detección de más datos (por ejemplo, datos de salud en texto libre), firmas o sellos.
+El instalador antiguo de macos/ se conserva como plantilla histórica para no borrar archivos. No se distribuye. Descarga los ZIP de la publicación, no el archivo automático de código fuente.
 
-**Otras apps del mismo autor (contexto):** El Apremiador (resumen de alegaciones y sentencias, Tkinter), Actas de Tribunal y Valoración de Cursos (PySide6). Todas siguen el mismo plan de modernización: Python 3.15, arranque rápido e instalador sin Terminal.
+Las pruebas de GitHub no reproducen la cuarentena de la descarga en Finder, el proxy del trabajo, el escritorio del usuario ni la actualización de una instalación real. Estas comprobaciones siguen pendientes en los equipos de destino.

@@ -715,7 +715,8 @@ class Ventana(QMainWindow):
         trab.moveToThread(hilo)
         hilo.started.connect(trab.ejecutar)
         trab.progreso.connect(self._al_progreso)
-        trab.terminado.connect(al_terminar)
+        self._al_terminar = al_terminar
+        trab.terminado.connect(self._entregar_resultado, Qt.QueuedConnection)
         trab.fallo.connect(self._al_fallo)
         trab.terminado.connect(hilo.quit)
         trab.fallo.connect(hilo.quit)
@@ -723,6 +724,12 @@ class Ventana(QMainWindow):
         hilo.finished.connect(hilo.deleteLater)
         self._hilo, self._trabajador = hilo, trab
         hilo.start()
+
+    def _entregar_resultado(self, resultado):
+        # Incluso las funciones locales de revisión se ejecutan en el hilo de la ventana.
+        terminar = self._al_terminar
+        self._al_terminar = None
+        terminar(resultado)
 
     def _al_progreso(self, f: float, msg: str):
         self.barra_progreso.setValue(int(max(0.0, min(1.0, f)) * 1000))
@@ -739,7 +746,7 @@ class Ventana(QMainWindow):
             self.lbl_progreso.setText("Cancelando…")
 
     def analizar(self):
-        if not self.archivos:
+        if self._en_curso or not self.archivos:
             return
         self._guardar_ajustes()
         archivos = list(self.archivos)
@@ -946,6 +953,8 @@ class Ventana(QMainWindow):
 
     # ------------------------------------------------------------ generación
     def generar(self):
+        if self._en_curso:
+            return
         excluidos = self._excluidos() if self.pila.currentIndex() == 1 else set()
         docs = list(self.documentos)
         opciones = self._opciones()
