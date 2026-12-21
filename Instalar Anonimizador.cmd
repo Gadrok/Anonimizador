@@ -9,4 +9,9 @@ if not exist "%~dp0instalar.ps1" (
   pause
   exit /b 1
 )
-start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0instalar.ps1"
+start "" /wait powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0instalar.ps1"
+if errorlevel 1 (
+  echo No se pudo iniciar el instalador. Consulta la politica de PowerShell con Informatica.
+  pause
+  exit /b 1
+)

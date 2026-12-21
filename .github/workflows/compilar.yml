@@ -1,0 +1,67 @@
+name: Compilar
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mejora-1.4.0']
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {so: macos-15, paquete: macOS}
+          - {so: windows-2025, paquete: Windows}
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar y autoprobar en Mac
+        if: runner.os == 'macOS'
+        run: |
+          osacompile -o "$RUNNER_TEMP/inicio.scpt" macos/*.applescript
+          osacompile -o "$RUNNER_TEMP/ventana.app" instalador/instalador.applescript
+          bash instalador/compilar.sh --solo-compilar || { tail -100 ~/Library/Logs/Anonimizador-instalador.log; exit 1; }
+          du -sh dist/Anonimizador.app
+      - name: Compilar y autoprobar en Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\instalar.ps1 -SoloCompilar -SinVentana
+      - name: Comprobar el informe y empaquetar
+        shell: bash
+        run: |
+          cat build/autoprueba.txt
+          grep -q 'AUTOPRUEBA SUPERADA' build/autoprueba.txt
+          bash empaquetar.sh
+          cp build/autoprueba.txt paquetes/autoprueba-${{ matrix.paquete }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.paquete }}
+          if-no-files-found: error
+          path: |
+            paquetes/*-${{ matrix.paquete }}*.zip
+            paquetes/autoprueba-*.txt
+  publicar:
+    needs: compilar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Validar versión y publicar todos los paquetes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(PYTHONPATH=app python3 -c 'from anonimizador import __version__;print(__version__)')
+          test "$GITHUB_REF_NAME" = "v$version"
+          cd paquetes
+          for sistema in macOS Windows Windows-portatil; do unzip -tq "Anonimizador-$version-$sistema.zip"; done
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Anonimizador $version" --notes-file ../docs/Entrega.md *.zip *.txt

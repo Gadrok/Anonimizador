@@ -187,16 +187,14 @@ function Descargar-Uv([string]$carpeta) {
     $base = "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-pc-windows-msvc.zip"
     New-Item -ItemType Directory -Force -Path $carpeta | Out-Null
     $zip = Join-Path $carpeta 'uv.zip'
-    $sha = Join-Path $carpeta 'uv.zip.sha256'
     try {
         Invoke-WebRequest -UseBasicParsing -Uri $base -OutFile $zip
-        Invoke-WebRequest -UseBasicParsing -Uri "$base.sha256" -OutFile $sha
     } catch { Fallar 'No se ha podido descargar uv. Comprueba la conexión a Internet.' }
-    $esperado = (([IO.File]::ReadAllText($sha)).Trim() -split '\s+')[0]
+    $esperado = '297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683'
     $obtenido = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     if ($obtenido -ne $esperado) { Fallar "La huella de uv no coincide ($obtenido): descarga alterada o incompleta." }
     Expand-Archive -LiteralPath $zip -DestinationPath $carpeta -Force
-    Remove-Item -LiteralPath $zip, $sha -Force
+    Remove-Item -LiteralPath $zip -Force
 }
 
 function Instalar {
@@ -232,6 +230,15 @@ function Instalar {
     # Solo el Python que descarga uv (UV_MANAGED_PYTHON). No se combina con UV_PYTHON_PREFERENCE:
     # uv rechaza tener las dos a la vez.
     $env:UV_MANAGED_PYTHON = '1'
+    $env:UV_SYSTEM_CERTS = '1'
+    $red = [Net.WebRequest]::DefaultWebProxy
+    if ($red) { $red.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials }
+    $indice = [uri]'https://pypi.org/simple/pip/'
+    if ($red -and !$env:HTTPS_PROXY -and !$red.IsBypassed($indice)) {
+        $env:HTTPS_PROXY = $red.GetProxy($indice).AbsoluteUri
+    }
+    try { $null = Invoke-WebRequest -Method Head -Uri $indice -UseBasicParsing -TimeoutSec 20 }
+    catch { Fallar 'No se puede acceder a PyPI. Revisa la conexión y el proxy o usa el ZIP portátil autorizado por Informática.' }
     $env:UV_NO_CONFIG = '1'
     $env:UV_NO_PROGRESS = '1'
     foreach ($v in @('VIRTUAL_ENV', 'PYTHONHOME', 'PYTHONPATH', 'UV_PYTHON_PREFERENCE', 'UV_SYSTEM_PYTHON', 'UV_PYTHON')) { Remove-Item "Env:\$v" -ErrorAction SilentlyContinue }
@@ -366,6 +373,7 @@ Remove-Item -LiteralPath '$qDestino' -Recurse -Force
     $EXE_INSTALADO = Join-Path $DESTINO "$APP.exe"
     # Prueba rápida ya instalada: si falla, se vuelve a la versión anterior
     $informe = Join-Path $PROYECTO 'build\diagnostico-instalada.txt'
+    if (Test-Path -LiteralPath $informe) { Remove-Item -LiteralPath $informe -Force }
     $null = Ejecutar $EXE_INSTALADO @('--autoprueba', $informe) '' -SinComprobar
     if (-not ((Test-Path -LiteralPath $informe) -and ([IO.File]::ReadAllText($informe, [Text.Encoding]::UTF8) -match 'AUTOPRUEBA SUPERADA'))) {
         Fallar 'La app instalada no ha superado la comprobación final.'
@@ -570,6 +578,7 @@ function Mostrar-Ventana {
             $l = $lineas[$i]
             if ($l.StartsWith('PASO|')) {
                 $p = $l -split '\|', 4
+                $barra.Style = if ([int]$p[1] -in 4,6) { 'Marquee' } else { 'Continuous' }
                 $barra.Maximum = [int]$p[2] * 10
                 $barra.Value = [Math]::Min($barra.Maximum, ([int]$p[1] - 1) * 10)
                 $texto.Text = "Paso $($p[1]) de $($p[2]): $($p[3])"
