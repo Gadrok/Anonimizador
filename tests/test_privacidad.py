@@ -139,6 +139,9 @@ class Privacidad(unittest.TestCase):
             self.assertEqual(doc.hallazgos[0][0].categoria, "csv")
             self.assertNotIn("12345678Z", doc.hallazgos[0][0].texto)
             self.assertTrue(D.vista_previa(doc, doc.paginas[0], doc.hallazgos[0][0]))
+            with patch.object(D, "_tachar_imagen", side_effect=lambda imagen, *args: imagen):
+                with self.assertRaises(ValueError):
+                    D.generar(doc, set(), self.op)
             with Image.open(self.copiar(ruta)) as resultado:
                 self.assertFalse(zxingcpp.read_barcodes(resultado))
 
