@@ -39,3 +39,14 @@ Problemas reales que ya aparecieron en este proyecto. Conviene tenerlos presente
 
 19. **Probar de verdad:** el entorno de desarrollo era Linux. El OCR de Mac y de Windows se probó con simuladores construidos a partir de las firmas reales de las librerías, pero la prueba definitiva es siempre en el equipo real. Indicar siempre qué se ha probado y qué no.
 20. Antes de entregar, ejecutar las pruebas (`python -m unittest discover -s tests`) y los simuladores, y comprobar que en los ZIP no quedan carpetas de pruebas ni `__pycache__`.
+
+## Cambios de la 1.4.0
+
+21. En PDF, el recorte de página y la configuración de capas pueden ocultar datos que una copia directa conserva. Reconstruir las páginas de riesgo en un PDF vacío, sin importar objetos originales. Mantener separadas coordenadas de página, rotación y píxeles del render.
+22. Un DNI de tamaño real ocupa menos del 8 % de un A4. No usar la cobertura como condición para ignorar una imagen. En OCR se tacha la caja de palabra completa porque los glifos no tienen todos el mismo ancho.
+23. En DOCX, limpiar las propiedades visibles resulta insuficiente. Revisar la red de relaciones, XML personalizado, plantilla, comentarios, campos e imágenes. Reescribir las imágenes aunque el detector no encuentre texto.
+24. Generar en un temporal del mismo volumen, volver a abrir y verificar, después hacer visible sin reemplazar. Una carpeta que no admita enlaces físicos en macOS puede impedir guardar. Elegir un disco local compatible.
+25. No filtrar ruedas de PyPI solo por cp315. zxing-cpp ofrece ruedas cp312-abi3 compatibles con Python 3.15.2 convencional. No hace falta compilar C++ en el equipo del usuario.
+26. En Qt capturar la configuración antes de iniciar un trabajador. Los identificadores de revisión incluyen la ruta para distinguir dos archivos homónimos. Las sugerencias sin marcar se separan de los intervalos obligatorios.
+27. La prueba de una app compilada en un entorno limpio no reproduce la política de apertura del ZIP descargado. Consultar https://support.apple.com/es-es/102445 y comprobar la descarga con Finder en el equipo final.
+28. Para comparar rendimiento usar el mismo equipo, versión de Tesseract, idiomas y límite de hilos. Ejecutar las mediciones de forma secuencial. Los trabajos de OCR simultáneos distorsionan los tiempos.

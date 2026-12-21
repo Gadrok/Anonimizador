@@ -28,16 +28,11 @@ copiar() {  # copiar destino archivos...
 # ---------------- macOS ----------------
 MAC="$TMP/Anonimizador-$VERSION-macOS"
 PROY_MAC=("${COMUNES[@]}" LEEME.txt firma requirements-macos.lock requirements.txt)
-copiar "$MAC/Proyecto (código fuente)" "${PROY_MAC[@]}"
-mkdir -p "$MAC/Proyecto (código fuente)/instalador"
-cp instalador/compilar.sh instalador/instalador.applescript "$MAC/Proyecto (código fuente)/instalador/"
-cp -R "macos/Instalar Anonimizador.app" "$MAC/"
-cp -R "$MAC/Proyecto (código fuente)" "$MAC/Instalar Anonimizador.app/Contents/Resources/proyecto"
-cp LEEME.txt "$MAC/LEEME.txt"
-chmod +x "$MAC/Instalar Anonimizador.app/Contents/MacOS/instalar"
-# la versión del instalador sigue a la de la app
-sed -i.bak "s#\(CFBundle[A-Za-z]*Version</key><string>\)[^<]*#\1$VERSION#" "$MAC/Instalar Anonimizador.app/Contents/Info.plist"
-rm -f "$MAC/Instalar Anonimizador.app/Contents/Info.plist.bak"
+copiar "$MAC/Proyecto" "${PROY_MAC[@]}"
+mkdir -p "$MAC/Proyecto/instalador"
+cp instalador/compilar.sh instalador/instalador.applescript "$MAC/Proyecto/instalador/"
+cp instalador/preparar.sh macos/*app/Contents/Resources/Instalador.icns "$MAC/Proyecto/instalador/"
+cp macos/*.applescript LEEME.txt VERIFICACION.txt "$MAC/"
 
 # ---------------- Windows ----------------
 WIN="$TMP/Anonimizador-$VERSION-Windows"
@@ -49,7 +44,12 @@ rm -f "$WIN/app/anonimizador/recursos/Anonimizador.icns"   # icono solo de Mac
 # ---------------- ZIP ----------------
 for carpeta in "$MAC" "$WIN"; do
     nombre="$(basename "$carpeta")"
-    rm -f "$SALIDA/$nombre.zip"
-    (cd "$TMP" && zip -qrX "$SALIDA/$nombre.zip" "$nombre")
+    (cd "$TMP" && python3 -m zipfile -c "$SALIDA/$nombre.zip" "$nombre")
     echo "Creado paquetes/$nombre.zip"
 done
+if [ -f dist/Anonimizador/Anonimizador.exe ]; then
+    mkdir -p "$TMP/portatil"
+    cp -R dist/Anonimizador "$TMP/portatil/"
+    cp LEEME-WINDOWS.txt VERIFICACION.txt "$TMP/portatil/Anonimizador/"
+    (cd "$TMP/portatil" && python3 -m zipfile -c "$SALIDA/Anonimizador-$VERSION-Windows-portatil.zip" Anonimizador)
+fi

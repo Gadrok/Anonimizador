@@ -1,42 +1,48 @@
-﻿CÓMO VERIFICAR QUE EL PROGRAMA NO ES DAÑINO
+﻿ANONIMIZADOR. COMPROBACIONES DE PRIVACIDAD Y PROCEDENCIA
+Fernando Jesús Hernández Ruiz, Técnico de Administración General, Ayuntamiento de Benalmádena
 
-1. El ejecutable lo compilas tú
-   "Instalar Anonimizador.cmd" solo abre "instalar.ps1" (PowerShell, texto legible y comentado),
-   que genera el .exe en tu equipo a partir del código de la carpeta "app". Las librerías se
-   descargan de PyPI (repositorio oficial de Python) con versiones exactas y huellas SHA-256
-   comprobadas (requirements-windows.lock). uv y Python 3.15 se descargan de las publicaciones
-   oficiales en GitHub y se comprueba la huella de uv. No pide permisos de administrador.
+1. Comprueba el origen de la descarga y compara la huella de cada ZIP con
+   SHA256SUMS.txt de la misma publicación. En PowerShell usa Get-FileHash con
+   la ruta del ZIP. En Mac puedes usar shasum -a 256 seguido de la ruta.
+   La huella comprueba la integridad. No es una firma del autor.
 
-2. Qué toca el instalador fuera de esta carpeta (y nada más):
-     %LOCALAPPDATA%\Programs\Anonimizador         la app instalada
-     %LOCALAPPDATA%\Anonimizador\Logs              registros de la instalación
-     Menú Inicio y, si lo eliges, escritorio      accesos directos "Anonimizador"
-     HKEY_CURRENT_USER\...\Uninstall\Anonimizador  su entrada en Configuración > Aplicaciones
-   Al desinstalar se quitan los cuatro (los ajustes de la app se conservan).
+2. Los ZIP de instalación incluyen código. El instalador descarga uv, Python
+   y librerías de GitHub y PyPI. Las huellas de uv están en los scripts y las
+   de las dependencias en requirements-*.lock. Windows puede usar el proxy y
+   certificados del equipo. PyInstaller crea el ejecutable en local. El ZIP
+   Windows-portatil contiene en cambio el ejecutable creado en GitHub Actions.
+   Los informes de autoprueba publicados corresponden a esas compilaciones.
 
-3. El código es corto y legible (unas 3.300 líneas de Python comentadas en español):
-     app\main.py                      Arranque, autoprueba y registro de errores.
-     app\anonimizador\categorias.py   Lista de categorías de datos personales.
-     app\anonimizador\detector.py     Reglas que detectan DNI, teléfonos, IBAN, nombres...
-     app\anonimizador\nombres.py      Listas de nombres, apellidos y palabras a ignorar.
-     app\anonimizador\ocr.py          Lectura de escaneados (OCR de Windows/Apple/Tesseract).
-     app\anonimizador\documentos.py   Abrir documentos, tachar y guardar la copia.
-     app\anonimizador\gui.py          Ventana de la aplicación.
-     app\anonimizador\diagnostico.py  Comprobación del OCR.
-     app\anonimizador\autoprueba.py   Comprobación de resultados frente a la versión de referencia.
+3. Windows instala en %LOCALAPPDATA%\Programs\Anonimizador. Añade accesos en
+   Inicio y, si se solicita, en el escritorio. Registra la desinstalación en
+   HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall.
+   Al desinstalar, conserva las herramientas de la carpeta de instalación,
+   %LOCALAPPDATA%\Anonimizador (registros) y los ajustes de QSettings.
+   Mac instala en Aplicaciones y usa ~/Library/Application Support/Anonimizador,
+   ~/Library/Logs y las preferencias del usuario. La firma es local.
+   Los ajustes incluyen carpeta, categorías y listas de términos del usuario.
+   Los registros de errores pueden incluir rutas. Protégelos antes de compartir.
 
-4. La app no se conecta a internet. En PowerShell, dentro de esta carpeta:
-     Select-String -Path app\*.py, app\anonimizador\*.py -Pattern "http|socket|urllib|requests|smtp|ftp"
-   Solo aparecen dos líneas: "http://www.w3.org/XML/1998/namespace" en documentos.py (nombre
-   estándar de un atributo XML de Word) y "performRequests" en ocr.py (la función del OCR de
-   Apple que analiza la imagen en el propio Mac; en Windows no se usa). Ninguna es una conexión.
+4. La aplicación no necesita Internet. Prueba el análisis y la generación con
+   la red desconectada y documentos ficticios en un disco local. No uses
+   carpetas sincronizadas si quieres impedir que otro programa suba copias.
+   En la raíz del código, puedes revisar las llamadas con PowerShell.
+   Select-String -Path app\*.py,app\anonimizador\*.py -Pattern "http|socket|urllib|requests|smtp|ftp"
+   Los espacios de nombres XML y performRequests de Apple Vision son locales.
+   La detección de QR no visita su contenido. Esta búsqueda ayuda a revisar el
+   código y no sustituye la auditoría de las dependencias o del tráfico.
 
-5. La app no borra ni modifica tus archivos. Busca operaciones de borrado:
-     Select-String -Path app\*.py, app\anonimizador\*.py -Pattern "remove|unlink|rmtree|subprocess"
-   Aparecen solo: quitar un archivo de la lista de la ventana (no del disco), quitar campos de
-   metadatos de la copia de Word, borrar una imagen temporal propia del OCR de Apple (solo Mac)
-   y abrir el Explorador/Finder para mostrarte el resultado. Los originales se abren solo para
-   leer y el resultado se guarda como archivo nuevo con el sufijo "_anonimizado".
+5. documentos.py lee los originales, comprueba su huella, escribe en un
+   directorio temporal propio y solo publica una copia verificada con nombre
+   libre. El proceso limpia sus temporales, incluidas las imágenes de OCR.
+   verificacion.py comprueba texto recuperable, estructura y metadatos conocidos.
+   oficina.py reconstruye XLSX y ODT. visuales.py localiza zonas de la imagen.
+   Las pruebas de tests/test_privacidad.py incluyen errores de escritura,
+   cambios del original, colisiones, flujos PDF, XML, fotos, QR y píxeles.
+   Ejecuta python -m unittest discover -s tests con el entorno de desarrollo.
+   Los simuladores requieren Tesseract con español y pytesseract.
 
-6. Huella del ejecutable instalado:
-     certutil -hashfile "%LOCALAPPDATA%\Programs\Anonimizador\Anonimizador.exe" SHA256
+6. Revisa el resultado. Busca en el texto seleccionable, abre las imágenes,
+   comprueba propiedades y prueba a copiar el texto de un PDF. Un DOCX, ODT o
+   XLSX es un ZIP y se puede inspeccionar en una copia. La verificación no
+   descubre por sí sola todos los datos omitidos por el detector o el OCR.

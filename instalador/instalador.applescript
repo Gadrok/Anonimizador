@@ -1,5 +1,5 @@
 -- Instalador del Anonimizador.
--- "Instalar Anonimizador.app" compila este script en el propio Mac (osacompile) y lo abre:
+-- preparar.sh compila este script en el propio Mac (osacompile) y lo abre:
 -- muestra una bienvenida con los créditos y el botón Instalar y, después, una ventana con
 -- barra de progreso mientras compilar.sh trabaja en segundo plano.
 -- macOS 14 y posteriores no siempre traen al frente una app abierta por otra: por eso el
@@ -30,7 +30,7 @@ on run
 		set progress description to titulo
 		set progress additional description to "Preparando…"
 		do shell script "mkdir -p " & quoted form of (rutaProyecto & "/.instalacion") & " && : > " & quoted form of estado
-		set orden to "cd " & quoted form of rutaProyecto & " && /usr/bin/nohup /bin/bash " & quoted form of script_compilar & " > /dev/null 2>&1 & echo $!"
+		set orden to "/usr/bin/nohup /bin/bash " & quoted form of script_compilar & " > /dev/null 2>&1 & echo $!"
 		set pid to do shell script orden
 		set ultimaLinea to ""
 		set sinProceso to 0
@@ -44,9 +44,9 @@ on run
 				set ultimaLinea to linea
 				set partes to my trocear(linea, "|")
 				set tipo to item 1 of partes
-				if tipo is "PASO" and (count of partes) ≥ 3 then
+				if tipo is "PASO" and (count of partes) ≥ 4 then
 					set progress completed steps to (item 2 of partes) as integer
-					set progress additional description to (item 3 of partes)
+					set progress additional description to (item 4 of partes)
 				else if tipo is "FIN" and (count of partes) ≥ 3 then
 					if (item 2 of partes) is "OK" then
 						set progress completed steps to 100
@@ -75,8 +75,8 @@ on run
 		end if
 		if numero is -128 then
 			-- botón Detener de la ventana de progreso: el script restaura lo anterior y termina
-			if pid is not "" then do shell script "kill -TERM " & pid & " 2>/dev/null; true"
-			set mensaje to "Has cancelado la instalación. No se ha cambiado nada en tu Mac."
+			if pid is not "" then do shell script "pkill -TERM -P " & pid & " 2>/dev/null; kill -TERM " & pid & " 2>/dev/null; true"
+			set mensaje to "Has cancelado la instalación. Consulta el registro para verificar el estado."
 		end if
 		set progress additional description to "No se ha podido completar la instalación"
 		set textoAlerta to mensaje & return & return & "El detalle está en el registro:" & return & rutaLog

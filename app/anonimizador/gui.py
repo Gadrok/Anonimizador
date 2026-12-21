@@ -9,8 +9,8 @@ import traceback
 from typing import Dict, List, Optional, Set, Tuple
 
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QIcon
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -29,27 +29,27 @@ RECURSOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recursos")
 
 def _estilo() -> str:
     check = os.path.join(RECURSOS, "check.png").replace("\\", "/")
-    return f"""
+    estilo = f"""
     QWidget {{ color: #1d1d1f; font-size: 13px; }}
     QMainWindow, #fondo {{ background: #f5f5f3; }}
     QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
     #titulo {{ font-size: 26px; font-weight: 600; letter-spacing: -0.3px; }}
-    #subtitulo {{ color: #6e6e73; font-size: 13px; }}
-    #seccion {{ color: #6e6e73; font-size: 11px; font-weight: 600; letter-spacing: 0.8px; }}
-    #pie {{ color: #8e8e93; font-size: 11px; }}
+    #subtitulo {{ color: #55555a; font-size: 13px; }}
+    #seccion {{ color: #55555a; font-size: 12px; font-weight: 600; letter-spacing: 0.8px; }}
+    #pie {{ color: #57575c; font-size: 12px; }}
     #barra {{ background: #f5f5f3; border-top: 1px solid #e5e5e0; }}
-    QPushButton#autor {{ border: none; background: transparent; color: #8e8e93; font-size: 11px;
+    QPushButton#autor {{ border: none; background: transparent; color: #57575c; font-size: 12px;
                          text-align: left; padding: 2px 0; }}
     QPushButton#autor:hover {{ color: #1d1d1f; }}
     #tarjeta {{ background: #ffffff; border: 1px solid #e5e5e0; border-radius: 14px; }}
     #zona {{ background: #ffffff; border: 1.5px dashed #c9c9c4; border-radius: 16px; }}
     #zona[activa="true"] {{ background: #fafaf7; border-color: #1d1d1f; }}
     #zonaTitulo {{ font-size: 15px; font-weight: 600; }}
-    #zonaTexto {{ color: #6e6e73; }}
+    #zonaTexto {{ color: #55555a; }}
     #archivo {{ background: #f5f5f3; border-radius: 8px; }}
     #archivoNombre {{ font-size: 12.5px; }}
-    #archivoInfo {{ color: #8e8e93; font-size: 11px; }}
-    QPushButton#quitar {{ border: none; color: #8e8e93; font-size: 15px; padding: 0 6px; background: transparent; }}
+    #archivoInfo {{ color: #57575c; font-size: 12px; }}
+    QPushButton#quitar {{ border: none; color: #57575c; font-size: 15px; padding: 0 6px; background: transparent; }}
     QPushButton#quitar:hover {{ color: #1d1d1f; }}
     QPushButton#chip {{ background: #ffffff; border: 1px solid #dcdcd7; border-radius: 15px;
                         padding: 6px 14px; color: #3a3a3c; }}
@@ -62,7 +62,7 @@ def _estilo() -> str:
     QPushButton#secundario {{ background: #ffffff; color: #1d1d1f; border: 1px solid #dcdcd7; border-radius: 10px;
                               padding: 9px 18px; }}
     QPushButton#secundario:hover {{ border-color: #a1a1a6; }}
-    QPushButton#enlace {{ border: none; background: transparent; color: #6e6e73; padding: 4px; }}
+    QPushButton#enlace {{ border: none; background: transparent; color: #55555a; padding: 4px; }}
     QPushButton#enlace:hover {{ color: #1d1d1f; }}
     QToolButton#desplegable {{ border: none; background: transparent; color: #3a3a3c; font-weight: 600; padding: 2px 0; }}
     QCheckBox {{ spacing: 9px; }}
@@ -70,7 +70,7 @@ def _estilo() -> str:
                           border: 1px solid #c7c7cc; background: #ffffff; }}
     QCheckBox::indicator:checked, QTreeView::indicator:checked {{ background: #1d1d1f; border-color: #1d1d1f;
                           image: url("{check}"); }}
-    QTreeView::indicator:indeterminate {{ background: #8e8e93; border-color: #8e8e93; }}
+    QTreeView::indicator:indeterminate {{ background: #57575c; border-color: #57575c; }}
     QPlainTextEdit, QLineEdit {{ background: #ffffff; border: 1px solid #dcdcd7; border-radius: 8px; padding: 6px 8px;
                                  selection-background-color: #d0d0cc; selection-color: #1d1d1f; }}
     QPlainTextEdit:focus, QLineEdit:focus {{ border-color: #1d1d1f; }}
@@ -80,8 +80,8 @@ def _estilo() -> str:
                    alternate-background-color: #fafaf8; outline: 0; }}
     QTreeWidget::item {{ padding: 5px 2px; border: none; }}
     QTreeWidget::item:selected {{ background: #ececea; color: #1d1d1f; }}
-    QHeaderView::section {{ background: #ffffff; color: #8e8e93; border: none; border-bottom: 1px solid #ececea;
-                            padding: 4px 6px; font-size: 11px; font-weight: 600; }}
+    QHeaderView::section {{ background: #ffffff; color: #57575c; border: none; border-bottom: 1px solid #ececea;
+                            padding: 4px 6px; font-size: 12px; font-weight: 600; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
     QScrollBar::handle:vertical {{ background: #d1d1cc; border-radius: 4px; min-height: 30px; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
@@ -89,6 +89,16 @@ def _estilo() -> str:
     #exito {{ font-size: 40px; }}
     #aviso {{ color: #8a5a00; background: #fff7e6; border-radius: 8px; padding: 8px 10px; font-size: 12px; }}
     """
+    app = QApplication.instance()
+    if app and app.styleHints().colorScheme() == Qt.ColorScheme.Dark:
+        colores = {"#1d1d1f": "#f2f2f4", "#ffffff": "#232326", "#f5f5f3": "#18181b",
+                   "#57575c": "#c0c0c6", "#55555a": "#ccccd1", "#3a3a3c": "#dedee2",
+                   "#e5e5e0": "#39393d", "#dcdcd7": "#505055", "#ececea": "#38383d",
+                   "#fafaf7": "#303035", "#fff7e6": "#423416", "#8a5a00": "#ffe0a2"}
+        for claro, oscuro in colores.items():
+            estilo = estilo.replace(claro, oscuro)
+        estilo += "QCheckBox::indicator:checked, QTreeView::indicator:checked {background: #385fa3;}"
+    return estilo
 
 
 # ====================================================================== trabajos
@@ -136,7 +146,7 @@ class ZonaArrastre(QFrame):
         t1 = QLabel("Arrastra aquí tus documentos")
         t1.setObjectName("zonaTitulo")
         t1.setAlignment(Qt.AlignCenter)
-        t2 = QLabel("o haz clic para elegirlos  ·  PDF, escaneos, imágenes, Word y texto")
+        t2 = QLabel("o haz clic para elegirlos  ·  PDF, escaneos, imágenes, Word, Excel, ODT y texto")
         t2.setObjectName("zonaTexto")
         t2.setAlignment(Qt.AlignCenter)
         for w in (icono, t1, t2):
@@ -181,7 +191,7 @@ class FilaArchivo(QFrame):
             info = f"{tam / 1024:.0f} KB" if tam < 1024 * 1024 else f"{tam / 1024 / 1024:.1f} MB"
         except OSError:
             info = ""
-        tipo = {"pdf": "PDF", "imagen": "Imagen", "docx": "Word", "plano": "Texto"}.get(D.tipo_de(ruta) or "", "")
+        tipo = {"pdf": "PDF", "imagen": "Imagen", "docx": "Word", "xlsx": "Excel", "odt": "OpenDocument", "plano": "Texto"}.get(D.tipo_de(ruta) or "", "")
         inf = QLabel(f"{tipo}  ·  {info}  ·  {os.path.dirname(ruta)}")
         inf.setObjectName("archivoInfo")
         col.addWidget(nombre)
@@ -229,7 +239,7 @@ class Ventana(QMainWindow):
         self.errores: List[Tuple[str, str]] = []
         self._hilo: Optional[QThread] = None
         self._trabajador: Optional[Trabajador] = None
-        self._detector_cache: Dict[tuple, Detector] = {}
+        self._en_curso = False
 
         self.pila = QStackedWidget()
         self.pila.setObjectName("fondo")
@@ -263,7 +273,7 @@ class Ventana(QMainWindow):
         lay.setSpacing(14)
 
         lay.addWidget(_etiqueta("Anonimizador", "titulo"))
-        lay.addWidget(_etiqueta("Oculta datos personales en PDF (también escaneados), imágenes y Word. "
+        lay.addWidget(_etiqueta("Oculta datos personales en PDF (también escaneados), imágenes, Word, Excel, ODT y texto. "
                                 f"Todo se procesa en {'este Mac' if sys.platform == 'darwin' else 'este equipo'}, sin conexión a internet.", "subtitulo"))
         lay.addSpacing(4)
 
@@ -333,7 +343,8 @@ class Ventana(QMainWindow):
         self.chk_buscable = QCheckBox("Mantener el texto seleccionable en los PDF escaneados")
         self.chk_imagenes = QCheckBox("Leer también las imágenes incrustadas en PDF digitales")
         self.chk_forzar = QCheckBox("Forzar OCR en todas las páginas (más lento)")
-        for c in (self.chk_revisar, self.chk_buscable, self.chk_imagenes, self.chk_forzar):
+        self.chk_renombrar = QCheckBox("Usar nombres neutros para las copias (Documento_anonimizado)")
+        for c in (self.chk_renombrar, self.chk_revisar, self.chk_buscable, self.chk_imagenes, self.chk_forzar):
             pa.addWidget(c)
         fila = QHBoxLayout()
         self.lbl_salida = _etiqueta("Se guardarán junto al original, con el sufijo «_anonimizado».", "subtitulo")
@@ -424,8 +435,16 @@ class Ventana(QMainWindow):
         self.arbol.setAlternatingRowColors(False)
         self.arbol.setRootIsDecorated(True)
         self.arbol.setUniformRowHeights(True)
-        self.arbol.itemChanged.connect(self._item_cambiado)
+        self.filtro = QLineEdit()
+        self.filtro.setPlaceholderText("Filtrar por documento, categoría o dato")
+        self.filtro.textChanged.connect(self._filtrar)
+        lay.addWidget(self.filtro)
+        self.arbol.currentItemChanged.connect(self._contexto)
+        self.arbol.itemDoubleClicked.connect(self._previsualizar)
         lay.addWidget(self.arbol, 1)
+        self.contexto = _etiqueta("Selecciona un dato para ver su contexto. Doble clic para ampliar.", "subtitulo")
+        self.contexto.setTextFormat(Qt.PlainText)
+        lay.addWidget(self.contexto)
 
         fila = QHBoxLayout()
         self.txt_nuevo = QLineEdit()
@@ -442,10 +461,14 @@ class Ventana(QMainWindow):
         barra.setContentsMargins(0, 8, 0, 0)
         self.lbl_progreso_rev = _etiqueta("", "pie")
         barra.addWidget(self.lbl_progreso_rev, 1)
-        volver = QPushButton("Volver")
+        self.volver = volver = QPushButton("Volver")
         volver.setObjectName("secundario")
         volver.clicked.connect(lambda: self.pila.setCurrentIndex(0))
         barra.addWidget(volver)
+        self.detener = QPushButton("Detener")
+        self.detener.clicked.connect(self._cancelar)
+        self.detener.hide()
+        barra.addWidget(self.detener)
         self.b_generar = QPushButton("Generar documentos anonimizados")
         self.b_generar.setObjectName("primario")
         self.b_generar.setCursor(Qt.PointingHandCursor)
@@ -473,7 +496,7 @@ class Ventana(QMainWindow):
         self.avisos_resultado.setVisible(False)
         lay.addWidget(self.avisos_resultado)
         nota = _etiqueta("Consejo: abre cada documento y compruébalo antes de enviarlo. La detección automática "
-                         "es muy fiable, pero no infalible (firmas manuscritas, sellos o fotografías no se tachan).",
+                         "puede omitir datos. Comprueba especialmente firmas, sellos, rostros y códigos.",
                          "pie")
         lay.addWidget(nota)
         lay.addStretch(1)
@@ -499,13 +522,14 @@ class Ventana(QMainWindow):
             cats = [cats]
         if cats is not None:
             for k, b in self.chips.items():
-                b.setChecked(k in cats)
+                b.setChecked(k in cats or (k in {"csv", "nrp"} and not s.contains("categorias140")))
         self.txt_ocultar.setPlainText(s.value("ocultar", "") or "")
         self.txt_conservar.setPlainText(s.value("conservar", "") or "")
 
         def b(clave, defecto):
             v = s.value(clave, defecto)
             return v if isinstance(v, bool) else str(v).lower() == "true"
+        self.chk_renombrar.setChecked(b("renombrar", True))
         self.chk_revisar.setChecked(b("revisar", True))
         self.chk_buscable.setChecked(b("buscable", True))
         self.chk_imagenes.setChecked(b("imagenes", True))
@@ -515,6 +539,8 @@ class Ventana(QMainWindow):
 
     def _guardar_ajustes(self):
         s = self.ajustes
+        s.setValue("categorias140", True)
+        s.setValue("renombrar", self.chk_renombrar.isChecked())
         s.setValue("categorias", [k for k, b in self.chips.items() if b.isChecked()] or [""])
         s.setValue("ocultar", self.txt_ocultar.toPlainText())
         s.setValue("conservar", self.txt_conservar.toPlainText())
@@ -525,18 +551,23 @@ class Ventana(QMainWindow):
         s.setValue("carpeta", self.carpeta or "")
 
     def closeEvent(self, e):
+        if self._en_curso:
+            self._cancelar()
+            e.ignore()
+            return
         self._guardar_ajustes()
         super().closeEvent(e)
 
     def preparar_en_segundo_plano(self):
         """Tareas de preparación que no deben retrasar la aparición de la ventana."""
+        nombres = self.chips["nombre"].isChecked()
         def tarea():
             inicio = time.perf_counter()
             try:
                 self.motor_ocr = ocr.motor_disponible() or ""
                 import PIL.Image  # noqa: F401  (librerías de documentos listas para el primer análisis)
                 import pymupdf  # noqa: F401
-                if self.chips["nombre"].isChecked():
+                if nombres:
                     from . import detector
                     detector.precargar_modelo()
                 print(f"Precarga terminada en {time.perf_counter() - inicio:.2f} s", flush=True)
@@ -550,9 +581,9 @@ class Ventana(QMainWindow):
         caja.setText(f"<b style='font-size:15px'>Anonimizador</b><br>Versión {__version__} ({FECHA_VERSION})")
         caja.setInformativeText(
             f"Creado por <b>{AUTOR}</b><br>{CARGO}<br>{ORGANISMO}<br><br>"
-            "Oculta datos personales en PDF, documentos escaneados, imágenes y Word. "
+            "Oculta datos personales en PDF, documentos escaneados, imágenes, Word, Excel, ODT y texto. "
             "Todo se procesa en este equipo, sin conexión a internet.<br><br>"
-            f"<span style='color:#8e8e93'>Motor de OCR: {self.motor_ocr or ('comprobando…' if self.motor_ocr is None else 'no disponible')}"
+            f"<span style='color:#57575c'>Motor de OCR: {self.motor_ocr or ('comprobando…' if self.motor_ocr is None else 'no disponible')}"
             f" · Python {sys.version.split()[0]}</span>")
         caja.setStandardButtons(QMessageBox.Ok)
         caja.exec()
@@ -597,7 +628,7 @@ class Ventana(QMainWindow):
         self.anadir_archivos([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
 
     def elegir_archivos(self):
-        filtro = "Documentos (*.pdf *.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp *.docx *.txt *.md *.csv)"
+        filtro = "Documentos (*.pdf *.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp *.docx *.xlsx *.odt *.txt *.md *.csv)"
         rutas, _ = QFileDialog.getOpenFileNames(self, "Elige los documentos", "", filtro)
         self.anadir_archivos(rutas)
 
@@ -612,8 +643,10 @@ class Ventana(QMainWindow):
                 for raiz, _, nombres in os.walk(r):
                     for n in sorted(nombres):
                         p = os.path.join(raiz, n)
-                        if D.tipo_de(p) and "_anonimizado" not in n and p not in self.archivos:
+                        if not n.startswith(("~$", ".~lock.")) and D.tipo_de(p) and "_anonimizado" not in n and p not in self.archivos:
                             self.archivos.append(p)
+                continue
+            if os.path.basename(r).startswith(("~$", ".~lock.")):
                 continue
             if D.tipo_de(r) and r not in self.archivos:
                 self.archivos.append(r)
@@ -623,7 +656,7 @@ class Ventana(QMainWindow):
         if rechazados:
             _caja(self, "Formato no admitido",
                   "No se pueden procesar:\n" + "\n".join(rechazados[:10]) +
-                  "\n\nFormatos admitidos: PDF, JPG, PNG, TIFF, BMP, WEBP, DOCX y TXT.").exec()
+                  "\n\nFormatos admitidos: PDF, JPG, PNG, TIFF, BMP, WEBP, DOCX, XLSX, ODT, TXT, MD y CSV.").exec()
 
     def _quitar(self, ruta: str):
         if ruta in self.archivos:
@@ -645,19 +678,27 @@ class Ventana(QMainWindow):
         self.zona.setMinimumHeight(150 if n == 0 else 110)
 
     # ------------------------------------------------------------ procesos
-    def _detector(self) -> Detector:
+    def _configuracion(self):
         cats = {k for k, b in self.chips.items() if b.isChecked()}
         ocultar = [l for l in self.txt_ocultar.toPlainText().splitlines() if l.strip()]
         if ocultar:
             cats.add("personalizado")
         conservar = [l for l in self.txt_conservar.toPlainText().splitlines() if l.strip()]
-        return Detector(cats, ocultar, conservar)
+        return cats, ocultar, conservar
 
     def _opciones(self) -> D.Opciones:
-        return D.Opciones(forzar_ocr=self.chk_forzar.isChecked(), pdf_buscable=self.chk_buscable.isChecked(),
+        return D.Opciones(renombrar=self.chk_renombrar.isChecked(), forzar_ocr=self.chk_forzar.isChecked(), pdf_buscable=self.chk_buscable.isChecked(),
                           ocr_imagenes_incrustadas=self.chk_imagenes.isChecked(), carpeta_salida=self.carpeta)
 
     def _ocupado(self, si: bool, texto: str = ""):
+        self._en_curso = si
+        self.volver.setVisible(not si)
+        self.detener.setVisible(si)
+        self.panel_avanzado.setEnabled(not si)
+        for boton in self.chips.values():
+            boton.setEnabled(not si)
+        self.arbol.setEnabled(not si)
+        self.txt_nuevo.setEnabled(not si)
         self.zona_progreso.setVisible(si)
         self.pie.setVisible(not si)
         self.b_cancelar.setVisible(si)
@@ -674,7 +715,8 @@ class Ventana(QMainWindow):
         trab.moveToThread(hilo)
         hilo.started.connect(trab.ejecutar)
         trab.progreso.connect(self._al_progreso)
-        trab.terminado.connect(al_terminar)
+        self._al_terminar = al_terminar
+        trab.terminado.connect(self._entregar_resultado, Qt.QueuedConnection)
         trab.fallo.connect(self._al_fallo)
         trab.terminado.connect(hilo.quit)
         trab.fallo.connect(hilo.quit)
@@ -682,6 +724,12 @@ class Ventana(QMainWindow):
         hilo.finished.connect(hilo.deleteLater)
         self._hilo, self._trabajador = hilo, trab
         hilo.start()
+
+    def _entregar_resultado(self, resultado):
+        # Incluso las funciones locales de revisión se ejecutan en el hilo de la ventana.
+        terminar = self._al_terminar
+        self._al_terminar = None
+        terminar(resultado)
 
     def _al_progreso(self, f: float, msg: str):
         self.barra_progreso.setValue(int(max(0.0, min(1.0, f)) * 1000))
@@ -698,17 +746,17 @@ class Ventana(QMainWindow):
             self.lbl_progreso.setText("Cancelando…")
 
     def analizar(self):
-        if not self.archivos:
+        if self._en_curso or not self.archivos:
             return
         self._guardar_ajustes()
         archivos = list(self.archivos)
         opciones = self._opciones()
         self._ocupado(True, "Preparando…")
-        ajustes_detector = self._detector
+        ajustes_detector = self._configuracion()
 
         def tarea(t: Trabajador):
             t.progreso.emit(0.0, "Cargando el modelo de lenguaje…")
-            det = ajustes_detector()
+            det = Detector(*ajustes_detector)
             docs, errores = [], []
             n = len(archivos)
             for i, ruta in enumerate(archivos):
@@ -738,7 +786,8 @@ class Ventana(QMainWindow):
             _caja(self, "No se ha podido analizar",
                   "\n".join(f"{n}: {e}" for n, e in self.errores), QMessageBox.Warning).exec()
             return
-        if self.chk_revisar.isChecked():
+        if (self.chk_revisar.isChecked() or self._ultimo_detector.categorias & {"firma", "sensible", "cara"}
+                or any(a for d in self.documentos for a in d.avisos if "procesadas con" not in a)):
             self._rellenar_revision()
             self.pila.setCurrentIndex(1)
         else:
@@ -748,33 +797,32 @@ class Ventana(QMainWindow):
     def _rellenar_revision(self):
         self.arbol.blockSignals(True)
         self.arbol.clear()
-        grupos: Dict[str, Dict[Tuple[str, str], dict]] = {}
+        self._ubicaciones = {}
         total = 0
         for doc in self.documentos:
-            for pag in doc.hallazgos:
-                for h in pag:
-                    total += 1
-                    g = grupos.setdefault(h.categoria, {})
-                    e = g.setdefault(h.clave, {"texto": " ".join(h.texto.split()), "n": 0, "docs": set()})
-                    e["n"] += 1
-                    e["docs"].add(doc.nombre)
-        for cat in CATEGORIAS:
-            if cat not in grupos:
-                continue
-            elementos = grupos[cat]
-            padre = QTreeWidgetItem(self.arbol, [f"{CATEGORIAS[cat][0]}", str(sum(e['n'] for e in elementos.values()))])
+            padre = QTreeWidgetItem(self.arbol, [doc.nombre, ""])
+            padre.setToolTip(0, doc.ruta)
             padre.setFlags(padre.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
-            padre.setCheckState(0, Qt.Checked)
-            f = padre.font(0)
-            f.setBold(True)
-            padre.setFont(0, f)
-            for clave, e in sorted(elementos.items(), key=lambda kv: -kv[1]["n"]):
-                hijo = QTreeWidgetItem(padre, [e["texto"], str(e["n"])])
+            grupos = {}
+            n = 0
+            for pag, grupo in zip(doc.paginas, doc.hallazgos):
+                for h in grupo:
+                    clave = (doc.ruta, *h.clave)
+                    grupos.setdefault(clave, []).append((doc, pag, h))
+                    n += 1
+            total += n
+            padre.setText(1, str(n))
+            for clave, casos in grupos.items():
+                h = casos[0][2]
+                texto = " ".join(h.texto.split())
+                hijo = QTreeWidgetItem(padre, [f"{CATEGORIAS[h.categoria][0]}   ·   {texto}", str(len(casos))])
                 hijo.setFlags(hijo.flags() | Qt.ItemIsUserCheckable)
-                hijo.setCheckState(0, Qt.Checked)
+                hijo.setCheckState(0, Qt.Unchecked if h.categoria in {"firma", "sensible"} else Qt.Checked)
                 hijo.setData(0, Qt.UserRole, clave)
-                hijo.setToolTip(0, "Aparece en: " + ", ".join(sorted(e["docs"])))
+                self._ubicaciones[clave] = casos
             padre.setExpanded(True)
+        self.contexto.setText("Selecciona un dato para ver el contexto. Doble clic para ampliar.")
+        self._filtrar(self.filtro.text())
         self.arbol.blockSignals(False)
         ndocs = len(self.documentos)
         if total:
@@ -784,11 +832,78 @@ class Ventana(QMainWindow):
             self.lbl_resumen.setText("No se han encontrado datos personales. Puedes añadir textos a mano abajo.")
         avisos = [f"{d.nombre}: {a}" for d in self.documentos for a in d.avisos if "procesadas con" not in a]
         avisos += [f"{n}: {e}" for n, e in self.errores]
-        self.avisos_revision.setText("\n".join(avisos))
+        if self._ultimo_detector.categorias & {"sensible", "firma"}:
+            avisos.insert(0, "Las sugerencias sobre salud, afiliación, firmas y sellos empiezan sin marcar. Marca las que quieras ocultar.")
+        self._avisar(self.avisos_revision, avisos)
         self.avisos_revision.setVisible(bool(avisos))
 
-    def _item_cambiado(self, item, col):
-        pass
+    @staticmethod
+    def _avisar(etiqueta, avisos):
+        etiqueta.setTextFormat(Qt.PlainText)
+        etiqueta.setToolTip("\n".join(avisos))
+        resumen = avisos[:2]
+        if len(avisos) > 2:
+            resumen.append(f"Otros {len(avisos)-2} avisos. Deja el cursor aquí para leerlos.")
+        etiqueta.setText("\n".join(resumen))
+
+    def _filtrar(self, texto):
+        for i in range(self.arbol.topLevelItemCount()):
+            padre = self.arbol.topLevelItem(i)
+            visible = False
+            for j in range(padre.childCount()):
+                hijo = padre.child(j)
+                coincide = texto.casefold() in (padre.text(0)+" "+hijo.text(0)).casefold()
+                hijo.setHidden(not coincide)
+                visible |= coincide
+            padre.setHidden(bool(texto) and not visible)
+
+    @staticmethod
+    def _fragmento(p, h):
+        if h.inicio < 0:
+            return h.texto
+        return " ".join(p.texto[max(0, h.inicio-60):h.fin+60].split())
+
+    def _contexto(self, item, anterior):
+        casos = self._ubicaciones.get(item.data(0, Qt.UserRole)) if item else None
+        self.contexto.setText(self._fragmento(*casos[0][1:]) if casos else "")
+
+    def _previsualizar(self, item, columna):
+        casos = self._ubicaciones.get(item.data(0, Qt.UserRole))
+        if not casos:
+            return
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("Vista previa del original")
+        dialogo.resize(760, 680)
+        lay = QVBoxLayout(dialogo)
+        visor = QScrollArea()
+        etiqueta = QLabel()
+        etiqueta.setTextFormat(Qt.PlainText)
+        visor.setWidget(etiqueta)
+        lay.addWidget(visor)
+        siguiente = QPushButton("Siguiente coincidencia")
+        lay.addWidget(siguiente)
+        indice = 0
+
+        def mostrar():
+            nonlocal indice
+            doc, p, h = casos[indice]
+            dialogo.setWindowTitle(f"{doc.nombre} ({indice+1} de {len(casos)})")
+            try:
+                datos = D.vista_previa(doc, p, h)
+                if datos:
+                    pix = QPixmap()
+                    pix.loadFromData(datos)
+                    etiqueta.setPixmap(pix)
+                else:
+                    etiqueta.setText(self._fragmento(p, h))
+            except Exception:
+                etiqueta.setText("No se pudo cargar la vista previa.")
+            etiqueta.adjustSize()
+            indice = (indice+1) % len(casos)
+        siguiente.setVisible(len(casos)>1)
+        siguiente.clicked.connect(mostrar)
+        mostrar()
+        dialogo.exec()
 
     def _excluidos(self) -> Set[Tuple[str, str]]:
         excl = set()
@@ -802,18 +917,19 @@ class Ventana(QMainWindow):
 
     def _anadir_termino(self):
         termino = self.txt_nuevo.text().strip()
-        if not termino:
+        if self._en_curso or not termino:
             return
         self.txt_nuevo.clear()
         actuales = self.txt_ocultar.toPlainText().rstrip("\n")
         self.txt_ocultar.setPlainText((actuales + "\n" if actuales else "") + termino)
         excluidos = self._excluidos()
+        anteriores = set(self._ubicaciones)
         docs = self.documentos
-        crear = self._detector
+        config = self._configuracion()
         self._ocupado(True, "Actualizando…")
 
         def tarea(t):
-            det = crear()
+            det = Detector(*config)
             for d in docs:
                 d.reanalizar(det)
             return excluidos
@@ -821,21 +937,24 @@ class Ventana(QMainWindow):
         def fin(excl):
             self._ocupado(False)
             self._rellenar_revision()
-            self._restaurar_excluidos(excl or set())
+            self._restaurar_excluidos(excl or set(), anteriores)
         self._lanzar(tarea, fin)
 
-    def _restaurar_excluidos(self, excl):
+    def _restaurar_excluidos(self, excl, anteriores):
         self.arbol.blockSignals(True)
         for i in range(self.arbol.topLevelItemCount()):
             padre = self.arbol.topLevelItem(i)
             for j in range(padre.childCount()):
                 h = padre.child(j)
-                if h.data(0, Qt.UserRole) in excl:
-                    h.setCheckState(0, Qt.Unchecked)
+                clave = h.data(0, Qt.UserRole)
+                if clave in anteriores:
+                    h.setCheckState(0, Qt.Unchecked if clave in excl else Qt.Checked)
         self.arbol.blockSignals(False)
 
     # ------------------------------------------------------------ generación
     def generar(self):
+        if self._en_curso:
+            return
         excluidos = self._excluidos() if self.pila.currentIndex() == 1 else set()
         docs = list(self.documentos)
         opciones = self._opciones()
@@ -846,7 +965,8 @@ class Ventana(QMainWindow):
             n = len(docs)
             for i, d in enumerate(docs):
                 if t.cancelar:
-                    raise D.Cancelado()
+                    errores.append(("Lote", "Generación detenida por el usuario."))
+                    break
                 try:
                     salidas.append((d, D.generar(d, excluidos, opciones,
                                                  lambda f, m, i=i: t.progreso.emit((i + f) / n, m))))
@@ -889,6 +1009,9 @@ class Ventana(QMainWindow):
             abrir.setCursor(Qt.PointingHandCursor)
             abrir.clicked.connect(lambda _=False, s=s: QDesktopServices.openUrl(QUrl.fromLocalFile(s)))
             fl.addWidget(abrir)
+            mostrar = QPushButton("Mostrar")
+            mostrar.clicked.connect(lambda _=False, s=s: self._mostrar_en_finder(s))
+            fl.addWidget(mostrar)
             self.lista_resultado.addWidget(fila)
         n_ok = len(salidas)
         self.lbl_exito.setText("Listo" if n_ok else "No se ha generado ningún documento")
@@ -898,15 +1021,15 @@ class Ventana(QMainWindow):
                                    "Los originales no se han modificado.")
         avisos = [f"{d.nombre}: {a}" for d, _ in salidas for a in d.avisos if "procesadas con" not in a]
         avisos += [f"{n}: {e}" for n, e in errores + self.errores]
-        self.avisos_resultado.setText("\n".join(avisos))
+        self._avisar(self.avisos_resultado, avisos)
         self.avisos_resultado.setVisible(bool(avisos))
         self.b_finder.setEnabled(bool(self.salidas))
         self.pila.setCurrentIndex(2)
 
-    def _mostrar_en_finder(self):
+    def _mostrar_en_finder(self, ruta=None):
         if not self.salidas:
             return
-        destino = os.path.normpath(self.salidas[0])
+        destino = os.path.normpath(ruta or self.salidas[0])
         if sys.platform == "darwin":
             subprocess.run(["open", "-R", destino], check=False)
         elif sys.platform == "win32":
@@ -915,6 +1038,9 @@ class Ventana(QMainWindow):
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(destino)))
 
     def _reiniciar(self):
+        self.arbol.clear()
+        self._ubicaciones = {}
+        self.filtro.clear()
         self.archivos = []
         self.documentos = []
         self.errores = []

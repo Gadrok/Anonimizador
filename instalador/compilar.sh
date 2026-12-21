@@ -1,7 +1,7 @@
 #!/bin/bash
-# Compila e instala el Anonimizador. Lo lanza "Instalar Anonimizador.app" en segundo plano
+# Compila e instala el Anonimizador. Lo lanza la ventana del instalador en segundo plano
 # (no hace falta abrir Terminal). Informa del progreso en .instalacion/estado.txt con líneas:
-#   PASO|<porcentaje>|<mensaje>      FIN|OK|<ruta app>|<ruta dmg>      FIN|ERROR|<mensaje>
+#   PASO|<porcentaje>|100|<mensaje>      FIN|OK|<ruta app>|<ruta dmg>      FIN|ERROR|<mensaje>
 # Registro detallado: ~/Library/Logs/Anonimizador-instalador.log
 
 set -Eeuo pipefail
@@ -25,7 +25,7 @@ mkdir -p "$ESTADO_DIR" "$HOME/Library/Logs" "$HERR"
 exec >>"$LOG" 2>&1
 
 PASO_ACTUAL="preparación"
-paso() { PASO_ACTUAL="$2"; echo "PASO|$1|$2" >> "$ESTADO"; echo; echo "=== [$(date '+%H:%M:%S')] $2"; }
+paso() { PASO_ACTUAL="$2"; echo "PASO|$1|100|$2" >> "$ESTADO"; echo; echo "=== [$(date '+%H:%M:%S')] $2"; }
 
 # --- instalación atómica: si algo falla, se restaura la versión anterior
 DESTINO=""; ANTERIOR=""; NUEVA=""; COLOCADA=""
@@ -43,14 +43,14 @@ error() {
     trap - ERR TERM INT
     echo "ERROR (código $codigo) durante: $PASO_ACTUAL"
     restaurar
-    echo "FIN|ERROR|Ha fallado el paso \"$PASO_ACTUAL\". No se ha cambiado nada en tu Mac." >> "$ESTADO"
+    echo "FIN|ERROR|Ha fallado el paso \"$PASO_ACTUAL\". Consulta el registro para comprobar el estado." >> "$ESTADO"
     exit 1
 }
 cancelado() {
     trap - ERR TERM INT
     echo "Instalación cancelada por el usuario durante: $PASO_ACTUAL"
     restaurar
-    echo "FIN|ERROR|Instalación cancelada. No se ha cambiado nada en tu Mac." >> "$ESTADO"
+    echo "FIN|ERROR|Instalación cancelada. Consulta el registro para comprobar el estado." >> "$ESTADO"
     exit 2
 }
 trap error ERR
@@ -77,8 +77,8 @@ fi
 
 # ------------------------------------------------------------------ 2. uv (gestor aislado)
 case "$(uname -m)" in
-    arm64) UV_ARCH="aarch64-apple-darwin" ;;
-    *) UV_ARCH="x86_64-apple-darwin" ;;
+    arm64) ESPERADO=e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d; UV_ARCH="aarch64-apple-darwin" ;;
+    *) ESPERADO=153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4; UV_ARCH="x86_64-apple-darwin" ;;
 esac
 UV="${ANONIMIZADOR_PRUEBA_UV:-$HERR/uv-$UV_VERSION/uv}"
 if [ ! -x "$UV" ]; then
@@ -86,8 +86,6 @@ if [ ! -x "$UV" ]; then
     TMPD="$(mktemp -d)"
     BASE="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_ARCH.tar.gz"
     /usr/bin/curl -fsSL --retry 3 -o "$TMPD/uv.tar.gz" "$BASE"
-    /usr/bin/curl -fsSL --retry 3 -o "$TMPD/uv.sha256" "$BASE.sha256"
-    ESPERADO="$(awk '{print $1}' "$TMPD/uv.sha256")"
     OBTENIDO="$(shasum -a 256 "$TMPD/uv.tar.gz" | awk '{print $1}')"
     if [ "$ESPERADO" != "$OBTENIDO" ]; then
         echo "Huella de uv incorrecta: $OBTENIDO (esperada $ESPERADO)"; false
@@ -108,7 +106,7 @@ unset VIRTUAL_ENV PYTHONHOME PYTHONPATH
 
 # ------------------------------------------------------------------ 3. Python 3.15
 paso 12 "Descargando Python $PY_VERSION aislado"
-"$UV" python install "$PY_VERSION"
+"$UV" python install --no-bin "$PY_VERSION"
 
 paso 20 "Creando el entorno de la app"
 if [ -x .venv/bin/python ] && ! .venv/bin/python -c "import sys; sys.exit(0 if sys.version.split()[0]=='$PY_VERSION' else 1)"; then
@@ -138,7 +136,7 @@ APP_NUEVA="$PROY/dist/Anonimizador.app"
 
 # ------------------------------------------------------------------ 7. autoprueba de la app compilada
 paso 78 "Autoprueba de la app compilada"
-"$APP_NUEVA/Contents/MacOS/Anonimizador" --autoprueba
+"$APP_NUEVA/Contents/MacOS/Anonimizador" --autoprueba "$PROY/build/autoprueba.txt"
 
 # ------------------------------------------------------------------ 8. firma local
 paso 84 "Firmando la app en este Mac"
@@ -146,15 +144,22 @@ xattr -cr "$APP_NUEVA"
 codesign --force --deep --sign - --timestamp=none "$APP_NUEVA"
 codesign --verify --deep --strict --verbose=2 "$APP_NUEVA"
 
+if [ "${1:-}" = "--solo-compilar" ]; then
+    du -sh "$APP_NUEVA"
+    "$APP_NUEVA/Contents/MacOS/Anonimizador" --autoprueba "$PROY/build/autoprueba.txt"
+    echo "FIN|OK|$APP_NUEVA|" >> "$ESTADO"
+    exit 0
+fi
+
 # ------------------------------------------------------------------ 9. instalación en Aplicaciones
 paso 88 "Instalando en Aplicaciones"
 if [ -w /Applications ]; then CARPETA="/Applications"; else CARPETA="$HOME/Applications"; mkdir -p "$CARPETA"; fi
 DESTINO="$CARPETA/Anonimizador.app"
-# cierra la app si está abierta (versión nueva o la 1.2 anterior), sin tocar este instalador
-# (patrones anclados: solo el ejecutable de la app, nunca otro proceso que mencione su ruta)
-pkill -TERM -f '^[^ ]*/Anonimizador\.app/Contents/MacOS/Anonimizador( |$)' >/dev/null 2>&1 || true
-pkill -TERM -f '^[^ ]*/(Python|python3?(\.[0-9]+)?) [^ ]*/Anonimizador\.app/Contents/Resources/app/main\.py' >/dev/null 2>&1 || true
-sleep 1
+# El usuario puede tener una revisión pendiente en la aplicación.
+if pgrep -f '^/.*/Anonimizador\.app/Contents/MacOS/Anonimizador( |$)' >/dev/null; then
+    echo "FIN|ERROR|Cierra Anonimizador y vuelve a instalar." >> "$ESTADO"
+    exit 1
+fi
 NUEVA="$CARPETA/.Anonimizador.app.nueva"
 rm -rf "$NUEVA"
 ditto "$APP_NUEVA" "$NUEVA"
@@ -165,7 +170,7 @@ if [ -d "$DESTINO" ]; then
 fi
 mv "$NUEVA" "$DESTINO"; NUEVA=""; COLOCADA=1
 # prueba final ya instalada: si falla, se restaura la anterior
-"$DESTINO/Contents/MacOS/Anonimizador" --diagnostico
+"$DESTINO/Contents/MacOS/Anonimizador" --autoprueba
 if [ -n "$ANTERIOR" ]; then rm -rf "$ANTERIOR"; ANTERIOR=""; fi
 COLOCADA=""   # a partir de aquí la app nueva queda instalada aunque falle algo opcional
 # (los ajustes viven en ~/Library/Preferences/com.anonimizador.Anonimizador.plist y no se tocan)

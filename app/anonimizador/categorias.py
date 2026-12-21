@@ -14,6 +14,11 @@ CATEGORIAS = OrderedDict([
     ("nacimiento", ("Fechas de nacimiento", "[FECHA NAC.]", True)),
     ("matricula", ("Matrículas de vehículos", "[MATRÍCULA]", True)),
     ("ip", ("Direcciones IP", "[IP]", True)),
+    ("csv", ("CSV y códigos QR", "[CÓDIGO]", True)),
+    ("nrp", ("Registro de personal", "[NRP]", True)),
+    ("sensible", ("Datos sensibles", "[SENSIBLE]", False)),
+    ("cara", ("Rostros", "[ROSTRO]", False)),
+    ("firma", ("Firmas y sellos", "[FIRMA]", False)),
     ("fecha", ("Todas las fechas", "[FECHA]", False)),
     ("personalizado", ("Términos personalizados", "[OCULTO]", True)),
 ])

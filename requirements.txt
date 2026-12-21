@@ -9,3 +9,6 @@ spacy>=3.8.18,<3.9
 es_core_news_md @ https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.8.0/es_core_news_md-3.8.0-py3-none-any.whl
 pyobjc-framework-Vision>=13.1,<14 ; sys_platform == "darwin"
 pyobjc-framework-Quartz>=13.1,<14 ; sys_platform == "darwin"
+
+openpyxl==3.1.5
+zxing-cpp==3.2.2

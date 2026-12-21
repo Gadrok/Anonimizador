@@ -45,3 +45,14 @@ Resumen de la evolución del proyecto, de la más antigua a la más reciente.
 - En macOS 14 y posteriores, una app abierta por otra en segundo plano puede quedar detrás de las demás ventanas, y parecía que todo se hacía en segundo plano. Ahora el instalador empieza con una bienvenida (créditos, explicación y botones Instalar y Cancelar), pide ponerse delante y no empieza hasta que se pulsa Instalar. El aviso final sale antes de abrir la app.
 - Se retiraron unas carpetas de pruebas que se habían colado en la carpeta del instalador de Mac.
 - La app no cambia: mismos resultados que la 1.3.2. Windows solo cambia el número de versión y el LEEME.
+
+## 1.4.0 (diciembre de 2026)
+
+* El instalador de Mac parte de un AppleScript legible, prepara la ventana en el propio Mac y repite la autoprueba instalada. Windows comprueba la red, usa los certificados del sistema y respeta el proxy configurado cuando está disponible. Las descargas de uv tienen huellas fijadas.
+* GitHub Actions genera ambos ZIP y un portátil de Windows. La versión se toma de app/anonimizador/__init__.py. El fichero de verificación distingue la compilación local del portátil.
+* La salida se escribe y verifica antes de publicarla sin reemplazar archivos. Se comprueba que el original coincida con el analizado. Las copias reciben nombres neutros por defecto.
+* PDF con recortes, capas, dibujos o imágenes se reconstruyen desde la vista renderizada. El OCR revisa también un DNI de tamaño real. Las páginas uniformes evitan cuatro pasadas de OCR.
+* Word depura propiedades personalizadas, miniaturas, cambios, comentarios, plantillas, relaciones externas y XML de formularios. Las imágenes se vuelven a codificar aunque no tengan tachados. Se rechazan las que no se pueden revisar.
+* Nuevas detecciones de vías con partículas, nombres desconocidos ante dos apellidos, DNI mal leídos, CSV, QR y registro de personal. Las excepciones solo protegen el fragmento coincidente. Se añaden propuestas opcionales para revisar rostros, firmas, sellos y datos sensibles.
+* XLSX y ODT generan documentos nuevos con valores visibles y párrafos respectivamente. La revisión agrupa por archivo, permite filtrar y muestra contexto y vista previa. Se respeta el tema oscuro al arrancar.
+* Se conserva la referencia histórica. En el informe de prueba se añade la ocultación de 13067431776347152711 como [CÓDIGO]. Se comparan por separado las variantes conocidas de Tesseract. El control de residuos se mantiene.

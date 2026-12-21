@@ -1,82 +1,37 @@
-﻿ANONIMIZADOR 1.3.3 para Windows 10/11
-Creado por Fernando Jesús Hernández Ruiz, Técnico de Administración General, Ayuntamiento de Benalmádena
+﻿ANONIMIZADOR PARA WINDOWS
+Fernando Jesús Hernández Ruiz, Técnico de Administración General, Ayuntamiento de Benalmádena
 
-La misma aplicación que la versión de Mac: oculta datos personales en PDF digitales y escaneados,
-imágenes, Word y texto, sin conexión. El OCR es el que trae Windows (en español si el idioma está
-instalado); si falla, usa Tesseract cuando está instalado.
+INSTALAR EN TU USUARIO
+1. Windows 10 desde la versión 1809 o Windows 11 de 64 bits, unos 3 GB libres.
+   Descarga el ZIP de Windows de la publicación oficial. Verifica la huella.
+   Si Propiedades muestra "Desbloquear", úsalo solo tras comprobar el origen y
+   si la política de tu organización lo permite. Pulsa "Extraer todo".
+2. Mantén juntos los archivos en una carpeta propia, preferiblemente fuera de
+   OneDrive. Cierra la app anterior y abre "Instalar Anonimizador.cmd".
+3. Comprueba los créditos, elige si quieres acceso en el escritorio y pulsa
+   "Instalar". Necesitas Internet durante la instalación. No hace falta ser
+   administrador. La compilación puede tardar varios minutos.
+4. La app se abre al terminar. Comprueba Inicio, escritorio y Configuración >
+   Aplicaciones. Desde ahí puedes desinstalarla. Se conservan ajustes y registros.
+   La carpeta extraída conserva Python y herramientas (unos 2 GB).
 
+Si PowerShell, SmartScreen o el proxy bloquean la instalación, consulta con
+Informática. Con su autorización puedes usar el ZIP Windows-portatil, compilado
+en GitHub. Extrae todo y abre Anonimizador.exe sin moverlo de su carpeta.
+Esta alternativa no instala accesos ni registra un desinstalador.
 
-INSTALACIÓN (sin consola ni permisos de administrador)
-1. Descomprime el ZIP en un sitio fijo y fuera de OneDrive, por ejemplo C:\Anonimizador
-   (clic derecho > Extraer todo).
-2. Doble clic en "Instalar Anonimizador.cmd". Si Windows muestra "Windows protegió su PC",
-   pulsa "Más información" > "Ejecutar de todas formas".
-3. Se abre una ventana con los créditos y la casilla "Crear también un acceso en el escritorio".
-   Pulsa "Instalar". La barra de progreso muestra cada paso y el tiempo transcurrido; puedes
-   cancelar en cualquier momento. La primera vez tarda unos 10 minutos (las siguientes, menos).
-4. Al terminar verás una notificación y se abrirá la app. Queda en el menú Inicio y en la búsqueda
-   de Windows, y en Configuración > Aplicaciones (desde ahí se desinstala).
+USO Y NOVEDADES
+Arrastra documentos y pulsa Analizar. Filtra y revisa por documento. Doble clic
+para ver el contexto o la zona. Se ocultan también códigos de verificación,
+QR legibles y números de registro de personal. Las copias usan nombres neutros.
+Los datos sensibles, las firmas y los sellos son sugerencias opcionales que
+debes marcar. Los rostros son opcionales. Excel exporta valores visibles como
+texto y ODT solo párrafos del cuerpo. Para conservar el aspecto, usa PDF.
+La app trabaja sin Internet. Revisa cada copia antes de enviarla. El OCR, las
+caras y los códigos pueden pasar inadvertidos. Comprueba el OCR en Opciones
+avanzadas y el idioma español en Configuración > Hora e idioma.
 
-Qué hace el instalador, en este orden:
- 1. Comprueba el equipo (Windows 10 1809 o posterior, 64 bits, 3 GB libres).
- 2. Descarga uv 0.13.10 de su publicación oficial en GitHub, comprobando su huella SHA-256.
- 3. Descarga Python 3.15.2 aislado DENTRO de esta carpeta (.herramientas). No toca el Python que
-    tengas instalado, ni el PATH, ni el registro de Python.
- 4. Instala las librerías con versiones exactas y huellas verificadas (requirements-windows.lock).
- 5. Ejecuta la autoprueba desde el código y comprueba el OCR de este equipo (te avisa si falta
-    el OCR en español).
- 6. Compila la app con PyInstaller (modo carpeta, sin UPX).
- 7. Ejecuta la autoprueba con la app ya compilada y mide el tiempo de arranque.
- 8. La instala en %LOCALAPPDATA%\Programs\Anonimizador sustituyendo la anterior de forma atómica:
-    si algo falla (o cancelas), la versión anterior queda intacta y no queda nada a medias.
- 9. Crea los accesos y la registra en Configuración > Aplicaciones.
-10. Genera "Anonimizador 1.3.3 (Windows).zip" en esta carpeta, con la app lista para copiarla a
-    otro equipo (allí basta con descomprimir y abrir Anonimizador.exe).
-
-Registro de la instalación: %LOCALAPPDATA%\Anonimizador\Logs\ultima-instalacion.log
-(si algo falla, la ventana tiene un botón "Ver registro").
-
-Para actualizar a una versión nueva: descomprime la nueva carpeta y vuelve a abrir el instalador.
-Uso avanzado (PowerShell, en esta carpeta):
-  powershell -ExecutionPolicy Bypass -File instalar.ps1 -SoloCompilar -SinVentana   solo compilar
-  powershell -ExecutionPolicy Bypass -File instalar.ps1 -Desinstalar                desinstalar
-
-
-NOVEDADES DE LA 1.3.3
-- Instalador corregido: ya no falla al descargar Python (dos ajustes de uv incompatibles) ni al
-  crear el desinstalador; si un paso falla, el mensaje dice el motivo real. Avisa si el ZIP se ha
-  descomprimido suelto en el Escritorio o en Documentos.
-- La app no cambia: mismos resultados que la 1.3.2.
-
-NOVEDADES DE LA 1.3.2
-- Instalador nuevo para Windows con ventana y barra de progreso: instala, crea los accesos y
-  registra la app (sustituye a "construir_exe.bat", que solo generaba el .exe).
-- La autoprueba informa del idioma del OCR de Windows y, si no hay OCR, lo indica y omite los
-  escaneados en lugar de fallar.
-- El .exe lleva en sus propiedades (clic derecho > Propiedades > Detalles) la versión y los créditos.
-
-NOVEDADES DE LA 1.3.1
-- Corregido "Comprobar el OCR": Windows no permite esperar al OCR desde el hilo de la ventana;
-  ahora todo el OCR de Windows va por un hilo propio preparado para ello.
-
-NOVEDADES DE LA 1.3.0
-- Python 3.15.2 aislado con uv y dependencias actualizadas (PySide6 6.12, PyMuPDF 1.28, spaCy 3.8).
-- Incluye el modelo de lenguaje para detectar nombres (igual que en Mac).
-- Arranque más rápido: importaciones diferidas (lazy import) y preparación en segundo plano.
-- Mismos resultados que la 1.2.0 (comprobado con tests\golden_1.2.0.json).
-
-TIEMPO DE ARRANQUE (hasta que aparece la ventana; medido en el entorno de desarrollo)
- 1.2.0 · Python 3.13            0,57 s
- 1.3.x · Python 3.15 (fuente)   0,17 s
- 1.3.x · app compilada          0,22 s
-El instalador mide el de tu equipo y lo anota en el registro de la instalación.
-
-SI EL OCR NO LEE BIEN LOS ESCANEADOS
-- Opciones avanzadas > "Comprobar el OCR".
-- Instala el OCR en español: Configuración > Hora e idioma > Idioma y región > Español (España) >
-  Opciones de idioma > "Reconocimiento óptico de caracteres".
-
-DATOS QUE GUARDA
-- Ajustes: HKEY_CURRENT_USER\Software\Anonimizador (se conservan al actualizar o desinstalar).
-- Registro de la app: %LOCALAPPDATA%\Anonimizador\Anonimizador.log
-- Los documentos anonimizados, junto al original o en la carpeta que elijas (el original no se toca).
+Se han probado la compilación y la autoprueba en GitHub Actions. Queda probar
+el ZIP en el equipo de trabajo, la red, los accesos, la actualización y la
+desinstalación. Consulta VERIFICACION.txt y el registro en
+%LOCALAPPDATA%\Anonimizador\Logs\ultima-instalacion.log

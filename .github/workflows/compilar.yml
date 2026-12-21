@@ -1,0 +1,94 @@
+name: Compilar
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mejora-1.4.0']
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {so: macos-15, paquete: macOS}
+          - {so: windows-2025, paquete: Windows}
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar y autoprobar en Mac
+        if: runner.os == 'macOS'
+        run: |
+          osacompile -o "$RUNNER_TEMP/inicio.scpt" macos/*.applescript
+          osacompile -o "$RUNNER_TEMP/ventana.app" instalador/instalador.applescript
+          bash instalador/compilar.sh || { tail -100 ~/Library/Logs/Anonimizador-instalador.log; exit 1; }
+          du -sh dist/Anonimizador.app
+          grep -q '^FIN|OK|' .instalacion/estado.txt
+          hdiutil verify dmg/*.dmg
+      - name: Compilar y autoprobar en Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\instalar.ps1 -SinVentana -Escritorio
+      - name: Verificar instalación y retirada en el equipo temporal
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $destino = "$env:LOCALAPPDATA\Programs\Anonimizador"
+          $clave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Anonimizador'
+          $rutas = @("$destino\Anonimizador.exe", "$destino\desinstalar.ps1", $clave,
+            (Join-Path ([Environment]::GetFolderPath('Programs')) 'Anonimizador.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Anonimizador.lnk'))
+          foreach ($ruta in $rutas) { if (!(Test-Path -LiteralPath $ruta)) { throw "Falta $ruta" } }
+          powershell.exe -NoProfile -File .\instalar.ps1 -Desinstalar
+          if ($LASTEXITCODE) { throw 'Falló la desinstalación' }
+          foreach ($ruta in $rutas) { if (Test-Path -LiteralPath $ruta) { throw "No se retiró $ruta" } }
+      - name: Pruebas forenses en el entorno de compilación
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then py=.venv/Scripts/python.exe; else py=.venv/bin/python; fi
+          "$py" -m unittest discover -s tests -p test_privacidad.py -v
+          "$py" -m unittest discover -s tests -p test_interfaz.py -v
+      - name: Comprobar el informe y empaquetar
+        shell: bash
+        run: |
+          cat build/autoprueba.txt
+          grep -q 'AUTOPRUEBA SUPERADA' build/autoprueba.txt
+          bash empaquetar.sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            unzip -q paquetes/*-macOS.zip -d "$RUNNER_TEMP/extraído"
+            HOME="$RUNNER_TEMP/usuario" bash "$RUNNER_TEMP/extraído/"*/Proyecto/instalador/preparar.sh --solo-ventana
+          fi
+          cp build/autoprueba.txt paquetes/autoprueba-${{ matrix.paquete }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.paquete }}
+          if-no-files-found: error
+          path: |
+            paquetes/*-${{ matrix.paquete }}*.zip
+            paquetes/autoprueba-*.txt
+  publicar:
+    needs: compilar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Validar versión y publicar todos los paquetes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(PYTHONPATH=app python3 -c 'from anonimizador import __version__;print(__version__)')
+          test "$GITHUB_REF_NAME" = "v$version"
+          cd paquetes
+          for sistema in macOS Windows Windows-portatil; do unzip -tq "Anonimizador-$version-$sistema.zip"; done
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Anonimizador $version" --notes-file ../docs/Entrega.md *.zip *.txt

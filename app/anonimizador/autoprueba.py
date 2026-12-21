@@ -84,45 +84,45 @@ def ejecutar(salida=print) -> bool:
         salida("OCR: no disponible (se omiten los documentos escaneados; la app avisará al usarlos)")
     if ref.get("spacy") and not det.usa_spacy:
         fallos.append("falta el modelo de lenguaje es_core_news_md")
-    tmp = tempfile.mkdtemp(prefix="anonimizador-autoprueba-")
-    for nombre, esperado in sorted(ref["documentos"].items()):
-        if not motor and any(m in MODOS_OCR for m in esperado["modos"]):
-            salida(f"  [-- ] {nombre}: omitido (necesita OCR)")
-            continue
-        try:
-            op = D.Opciones(carpeta_salida=tmp)
-            doc = D.analizar(os.path.join(RECURSOS, nombre), det, op)
-            modos = [p.modo for p in doc.paginas]
-            obtenidos = [[i, h.categoria, " ".join(h.texto.split())] for i, pag in enumerate(doc.hallazgos) for h in pag]
-            out = D.generar(doc, set(), op)
-            texto, paginas, meta = _texto_y_metadatos(out)
-            problemas = []
-            if modos != esperado["modos"]:
-                problemas.append(f"tipo de páginas {modos} en vez de {esperado['modos']}")
-            digitales = {i for i, m in enumerate(esperado["modos"]) if m not in MODOS_OCR}
-            a = [h for h in esperado["hallazgos"] if h[0] in digitales]
-            b = [h for h in obtenidos if h[0] in digitales]
-            if a != b:
-                problemas.append(f"datos detectados distintos: faltan {[h[2] for h in a if h not in b]}, "
-                                 f"sobran {[h[2] for h in b if h not in a]}")
-            hay_ocr = any(m in MODOS_OCR for m in esperado["modos"])
-            if not hay_ocr and esperado.get("texto_salida") is not None and " ".join(texto.split()) != esperado["texto_salida"]:
-                problemas.append("el texto del documento final no coincide con la referencia")
-            if paginas != esperado["paginas_salida"]:
-                problemas.append(f"{paginas} páginas en vez de {esperado['paginas_salida']}")
-            res = _residuo(texto)
-            if res != esperado["residuo"]:
-                problemas.append(f"quedan datos recuperables: {res}")
-            if (meta or "").strip():
-                problemas.append(f"el documento final conserva metadatos: {meta.strip()[:80]!r}")
-            estado = "OK " if not problemas else "MAL"
-            salida(f"  [{estado}] {nombre}: {len(obtenidos)} datos ocultados" + ("" if not problemas else " · " + "; ".join(problemas)))
-            if problemas:
+    with tempfile.TemporaryDirectory(prefix="anonimizador-autoprueba-") as tmp:
+        for nombre, esperado in sorted(ref["documentos"].items()):
+            if not motor and any(m in MODOS_OCR for m in esperado["modos"]):
+                salida(f"  [-- ] {nombre}: omitido (necesita OCR)")
+                continue
+            try:
+                op = D.Opciones(carpeta_salida=tmp)
+                doc = D.analizar(os.path.join(RECURSOS, nombre), det, op)
+                modos = [p.modo for p in doc.paginas]
+                obtenidos = [[i, h.categoria, " ".join(h.texto.split())] for i, pag in enumerate(doc.hallazgos) for h in pag]
+                out = D.generar(doc, set(), op)
+                texto, paginas, meta = _texto_y_metadatos(out)
+                problemas = []
+                if modos != esperado["modos"]:
+                    problemas.append(f"tipo de páginas {modos} en vez de {esperado['modos']}")
+                digitales = {i for i, m in enumerate(esperado["modos"]) if m not in MODOS_OCR}
+                a = [h for h in esperado["hallazgos"] if h[0] in digitales]
+                b = [h for h in obtenidos if h[0] in digitales]
+                if a != b:
+                    problemas.append(f"datos detectados distintos: faltan {[h[2] for h in a if h not in b]}, "
+                                     f"sobran {[h[2] for h in b if h not in a]}")
+                hay_ocr = any(m in MODOS_OCR for m in esperado["modos"])
+                if not hay_ocr and esperado.get("texto_salida") is not None and " ".join(texto.split()) != esperado["texto_salida"]:
+                    problemas.append("el texto del documento final no coincide con la referencia")
+                if paginas != esperado["paginas_salida"]:
+                    problemas.append(f"{paginas} páginas en vez de {esperado['paginas_salida']}")
+                res = _residuo(texto)
+                if res != esperado["residuo"]:
+                    problemas.append(f"quedan datos recuperables: {res}")
+                if (meta or "").strip():
+                    problemas.append(f"el documento final conserva metadatos: {meta.strip()[:80]!r}")
+                estado = "OK " if not problemas else "MAL"
+                salida(f"  [{estado}] {nombre}: {len(obtenidos)} datos ocultados" + ("" if not problemas else " · " + "; ".join(problemas)))
+                if problemas:
+                    fallos.append(nombre)
+            except Exception as e:  # noqa: BLE001
                 fallos.append(nombre)
-        except Exception as e:  # noqa: BLE001
-            fallos.append(nombre)
-            salida(f"  [MAL] {nombre}: error {e}")
-            salida(traceback.format_exc())
+                salida(f"  [MAL] {nombre}: error {e}")
+                salida(traceback.format_exc())
     salida(f"Resultado: {'CORRECTO' if not fallos else 'FALLOS en ' + ', '.join(fallos)} "
            f"({time.perf_counter() - inicio:.1f} s)")
     return not fallos

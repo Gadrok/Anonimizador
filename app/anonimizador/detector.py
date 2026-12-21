@@ -13,7 +13,7 @@ from .nombres import (APELLIDOS, NOMBRES_PILA, PALABRAS_NO_NOMBRE, PARTICULAS,
                       PREFIJOS_NO_PERSONA, TOPONIMOS, normalizar)
 
 # Prioridad al resolver solapamientos (mayor gana).
-_PRIORIDAD = {"personalizado": 9, "banco": 8, "nss": 7, "dni": 7, "email": 7, "telefono": 6,
+_PRIORIDAD = {"personalizado": 10, "nrp": 9, "csv": 9, "banco": 8, "nss": 7, "dni": 7, "email": 7, "telefono": 6,
               "nacimiento": 6, "ip": 5, "matricula": 5, "direccion": 4, "nombre": 3, "fecha": 2}
 
 
@@ -145,7 +145,7 @@ _DETALLE = (r"(?i:portal|port\.|bloque|blq\.?|bl\.|escalera|esc\.|piso|planta|pl
             r"letra|local|casa|parcela|edif\.?|edificio|apartamento|apto\.?|n[º°]|nº)")
 RE_VIA = re.compile(
     r"(?<![\w])(?P<tipo>(?i:" + _TIPOS_VIA_CLAROS + r")|(?i:" + _TIPOS_VIA_DUDOSOS + r"))\s*"
-    rf"(?P<nombre>{_PAL_VIA}(?:[ \t]+(?:{_CONECTOR_VIA}[ \t]+)*{_PAL_VIA}){{0,6}})"
+    rf"(?P<nombre>(?:{_CONECTOR_VIA}[ \t]+){{0,3}}{_PAL_VIA}(?:[ \t]+(?:{_CONECTOR_VIA}[ \t]+)*{_PAL_VIA}){{0,6}})"
     r"(?P<numero>[ \t]*,?[ \t]*(?:(?i:n[º°o*?]\.?|n[uú]m(?:ero)?\.?|s/n)[ \t]*)?(?:\d{1,4}[ \t]?[A-Za-z]?\b)?)"
     rf"(?P<detalle>(?:[ \t]*[,\-]?[ \t]*{_DETALLE}[ \t]*[0-9A-Za-zºª]{{0,4}}\.?|[ \t]*,?[ \t]*\d{{1,2}}[ \t]?[º°ªoa]\.?(?:[ \t]?[A-Z]\b)?|[ \t]*,[ \t]*\d{{1,3}}[ \t]?[A-Z]\b){{0,5}})"
     r"(?P<cp>[ \t]*[,.\-]?[ \t]*(?:(?i:C\.?[ \t]?P\.?|c[oó]digo[ \t]+postal):?[ \t]*)?(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b"
@@ -164,7 +164,7 @@ RE_DOMICILIO_ETIQUETA = re.compile(
 _CORTE_DOMICILIO = re.compile(
     r"(?i)(?:,\s*(?:con|y|provist|titular|tel|correo|email|e-mail|d\.?n\.?i|dni|nif|nie|que|a\s+efectos|en\s+calidad|"
     r"mayor\s+de\s+edad|de\s+profesi[oó]n)\b|\s+(?:con\s+(?:dni|d\.n\.i|nif|nie|tel)|y\s+(?:tel|correo|dni)|"
-    r"comparece|expone|solicita|manifiesta|presenta)\b|\.\s+[A-ZÁÉÍÓÚ][a-záéíóú])")
+    r"comparece|expone|solicita|manifiesta|presenta)\b|(?<!avda)(?<!av)(?<!ctra)(?<!urb)(?<!pza)\.\s+(?-i:[A-ZÁÉÍÓÚ][a-záéíóú]))")
 
 _DISPARADOR_NOMBRE = re.compile(
     r"(?:(?<![\w.])(?:D\.?/D(?:ª|\.ª|ña\.?)|D(?:ª|\.ª|ña\.?)|D\.|Dn\.|Sr\.?/a\.?|Sr\(a\)\.?|Sra?\.|Srta\.|Excm[oa]\.\s*Sr[a]?\.|Ilm[oa]\.\s*Sr[a]?\.)"
@@ -225,6 +225,23 @@ class Detector:
                 ini2, fin2 = ini + izq, fin - der
                 if fin2 > ini2:
                     h.append(Hallazgo(ini2, fin2, cat, texto[ini2:fin2]))
+
+        for m in re.finditer(r"(?i)\b(?:C\.?S\.?V\.?|c[oó]digo\s+(?:seguro\s+)?de\s+verificaci[oó]n)"
+                             r"\s*[:=.-]?\s*([a-z0-9][a-z0-9_/-]{5,}(?:[ ]+[A-Z0-9]{4}\b)*)", texto):
+            add(*m.span(1), "csv")
+        for m in re.finditer(r"(?i)\b(?:N\.?R\.?P\.?|(?:n[º°]|número) de registro (?:de )?personal)"
+                             r"\s*[:.-]?\s*([\w/-]{5,})", texto):
+            add(*m.span(1), "nrp")
+        for m in re.finditer(r"(?i)\b(?:diagn[oó]stico|discapacidad|afiliaci[oó]n sindical|enfermedad|"
+                             r"baja m[eé]dica|tratamiento m[eé]dico|sindicato)\b[^\n;]{0,100}", texto):
+            add(*m.span(), "sensible")
+
+        # Las sustituciones de OCR solo se aceptan con etiqueta o letra de control válida.
+        for m in re.finditer(r"(?i)\b([0-9oil]{8})[ -]?([a-z])\b", texto):
+            cifras = m[1].lower().translate(str.maketrans("oil", "011"))
+            if not m[1].isdigit() and (_validar_dni(cifras, m[2]) or
+                    re.search(r"(?i)\b(?:dni|nif)\s*[:.-]?\s*$", texto[max(0, m.start()-15):m.start()])):
+                add(*m.span(), "dni")
 
         # Identificadores
         for m in RE_DNI.finditer(texto):
@@ -467,6 +484,9 @@ class Detector:
             if es_topo(ini, fin):
                 continue
             res.append((ini, fin))
+            # Conservar también el intervalo antiguo para propagar ambos apellidos.
+            if k and sec[k-1][1] == "cap" and utiles.count("apellido") >= 2:
+                res.append((sec[k-1][0].start(), fin))
 
         # 3) Formato listado "APELLIDO APELLIDO, NOMBRE"
         patron = re.compile(
@@ -518,8 +538,8 @@ class Detector:
                     fin = base + ent.start_char + toks[-1][0].end()
                     res.append((ini, fin))
                 base += len(trozo)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError("Falló el análisis de nombres. Repite el análisis.") from exc
         return res
 
     def _variantes_nombres(self, hallazgos: Iterable[Hallazgo]) -> List[str]:
@@ -564,9 +584,29 @@ class Detector:
     def _filtrar_y_fusionar(self, texto: str, hallazgos: List[Hallazgo]) -> List[Hallazgo]:
         if self.conservar:
             protegidos = self._buscar_terminos(texto, self.conservar, "x")
-            hallazgos = [h for h in hallazgos
-                         if not any(p.inicio < h.fin and h.inicio < p.fin for p in protegidos)
-                         or h.categoria == "personalizado"]
+            for p in protegidos:
+                nuevos = []
+                for h in hallazgos:
+                    if h.categoria == "personalizado" or p.fin <= h.inicio or p.inicio >= h.fin:
+                        nuevos.append(h)
+                        continue
+                    for a, b in ((h.inicio, p.inicio), (p.fin, h.fin)):
+                        if a < b and texto[a:b].strip():
+                            nuevos.append(Hallazgo(a, b, h.categoria, texto[a:b]))
+                hallazgos = nuevos
+        # Las sugerencias sin marcar no deben absorber un DNI u otro dato activo.
+        obligatorios = [h for h in hallazgos if h.categoria != "sensible"]
+        for h in hallazgos:
+            if h.categoria != "sensible":
+                continue
+            tramos = [(h.inicio, h.fin)]
+            for otro in obligatorios:
+                if otro.fin <= h.inicio or otro.inicio >= h.fin:
+                    continue
+                tramos = [(i, f) for a, b in tramos
+                          for i, f in ((a, min(b, otro.inicio)), (max(a, otro.fin), b)) if i < f]
+            obligatorios.extend(Hallazgo(i, f, "sensible", texto[i:f]) for i, f in tramos if texto[i:f].strip())
+        hallazgos = obligatorios
         hallazgos.sort(key=lambda h: (h.inicio, -(h.fin - h.inicio)))
         fusion: List[Hallazgo] = []
         for h in hallazgos:
