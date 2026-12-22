@@ -1,11 +1,15 @@
 name: Compilar
 on:
   workflow_dispatch:
+  pull_request:
   push:
-    branches: ['mejora-1.4.0']
     tags: ['v*']
 permissions:
   contents: read
+concurrency:
+  group: instaladores-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   compilar:
     strategy:
@@ -64,6 +68,7 @@ jobs:
           fi
           cp build/autoprueba.txt paquetes/autoprueba-${{ matrix.paquete }}.txt
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: ${{ matrix.paquete }}
           if-no-files-found: error
